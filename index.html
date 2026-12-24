@@ -1,0 +1,2922 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Bầu Cua Cá Cọp — Multiplayer</title>
+  <!-- PeerJS til WebRTC multiplayer uden egen server -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <style>
+    /* ==========================================================================
+       DESIGN TOKENS & VIETNAMESISK LAK-TEMA
+       ========================================================================== */
+    :root {
+      --bg-center: #3e0810;
+      --bg-edge: #160205;
+      --surface-dark: rgba(20, 3, 6, 0.78);
+      --surface-panel: rgba(44, 6, 12, 0.72);
+      --surface-card: #fdf8ee;
+      --surface-card-hover: #fffdf8;
+
+      --gold-light: #f3d06b;
+      --gold-mid: #d4af37;
+      --gold-dark: #9c7a1c;
+      --gold-muted: rgba(212, 175, 55, 0.34);
+      --gold-glow: rgba(243, 208, 107, 0.55);
+
+      --text-light: #fbf3e4;
+      --text-muted: #d6bfa0;
+      --text-dark: #2c1014;
+      --text-dark-muted: #6e484d;
+
+      --crimson-accent: #8f1622;
+      --crimson-bright: #b81d2c;
+      --green-ok: #22c55e;
+      --amber-wait: #f59e0b;
+      --red-err: #ef4444;
+
+      --radius-xl: 22px;
+      --radius-lg: 16px;
+      --radius-md: 12px;
+      --radius-sm: 8px;
+
+      --shadow-soft: 0 12px 32px rgba(0, 0, 0, 0.48);
+      --shadow-card: 0 6px 16px rgba(15, 2, 4, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+      --transition-fast: 150ms cubic-bezier(0.2, 0.8, 0.2, 1);
+      --transition-smooth: 300ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      min-height: 100%;
+    }
+
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      color: var(--text-light);
+      background-color: var(--bg-edge);
+      background-image:
+        radial-gradient(ellipse at 50% 18%, rgba(128, 18, 32, 0.46) 0%, transparent 58%),
+        radial-gradient(circle at 50% 45%, var(--bg-center) 0%, var(--bg-edge) 100%);
+      background-attachment: fixed;
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+      overflow-x: hidden;
+      position: relative;
+      touch-action: manipulation;
+    }
+
+    /* Diskret geometrisk vietnamesisk gittermønster */
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0.055;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 64 64'%3E%3Cg fill='none' stroke='%23f3d06b' stroke-width='1'%3E%3Cpath d='M32 0L64 32L32 64L0 32Z'/%3E%3Ccircle cx='32' cy='32' r='12'/%3E%3Cpath d='M32 10L54 32L32 54L10 32Z' opacity='0.6'/%3E%3C/g%3E%3C/svg%3E");
+      background-size: 64px 64px;
+      z-index: 0;
+    }
+
+    button, input {
+      font-family: inherit;
+      touch-action: manipulation;
+    }
+
+    button {
+      cursor: pointer;
+      border: none;
+      background: none;
+      color: inherit;
+    }
+
+    button:focus-visible, input:focus-visible {
+      outline: 2px solid var(--gold-light);
+      outline-offset: 2px;
+    }
+
+    .hidden { display: none !important; }
+
+    /* ==========================================================================
+       APP SHELL & HEADER
+       ========================================================================== */
+    .app-shell {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: max(12px, env(safe-area-inset-top)) 14px max(24px, env(safe-area-inset-bottom));
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      min-height: 100dvh;
+    }
+
+    .top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 14px;
+      background: var(--surface-dark);
+      border: 1px solid var(--gold-muted);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-soft), inset 0 1px 0 rgba(243, 208, 107, 0.14);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      flex-wrap: wrap;
+    }
+
+    .title-group {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      min-width: 0;
+    }
+
+    .game-title {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: clamp(1.15rem, 3vw, 1.65rem);
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      background: linear-gradient(180deg, #fff3c4 0%, var(--gold-light) 48%, var(--gold-mid) 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      line-height: 1.15;
+      white-space: nowrap;
+    }
+
+    .game-subtitle {
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      letter-spacing: 0.03em;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .conn-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--text-muted);
+      display: inline-block;
+      flex-shrink: 0;
+    }
+    .conn-dot.online { background: var(--green-ok); box-shadow: 0 0 8px rgba(34, 197, 94, 0.7); }
+    .conn-dot.connecting { background: var(--amber-wait); animation: pulseDot 1s infinite; }
+    .conn-dot.offline { background: var(--red-err); }
+
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.3; }
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+      margin-left: auto;
+    }
+
+    .room-code-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: rgba(212, 175, 55, 0.16);
+      border: 1px solid var(--gold-mid);
+      color: #fff6d6;
+      font-size: 0.82rem;
+      font-weight: 800;
+      letter-spacing: 0.12em;
+      transition: all var(--transition-fast);
+    }
+
+    .room-code-pill:hover {
+      background: rgba(212, 175, 55, 0.28);
+      border-color: var(--gold-light);
+    }
+
+    .room-code-pill small {
+      font-size: 0.65rem;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+
+    .variant-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 11px;
+      border-radius: 999px;
+      background: rgba(15, 2, 4, 0.65);
+      border: 1px solid var(--gold-muted);
+      font-size: 0.76rem;
+      font-weight: 600;
+      color: var(--gold-light);
+      transition: all var(--transition-fast);
+      white-space: nowrap;
+    }
+
+    .variant-toggle:hover:not(:disabled) {
+      border-color: var(--gold-light);
+      background: rgba(212, 175, 55, 0.14);
+    }
+
+    .variant-toggle:disabled {
+      opacity: 0.72;
+      cursor: default;
+    }
+
+    .variant-toggle .pill-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--gold-light);
+    }
+
+    .icon-btn {
+      width: 35px;
+      height: 35px;
+      border-radius: 50%;
+      background: rgba(15, 2, 4, 0.65);
+      border: 1px solid var(--gold-muted);
+      color: var(--gold-light);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: 0.92rem;
+      transition: all var(--transition-fast);
+      flex-shrink: 0;
+    }
+
+    .icon-btn:hover {
+      border-color: var(--gold-light);
+      background: rgba(212, 175, 55, 0.16);
+    }
+
+    .icon-btn[aria-pressed="false"] {
+      color: var(--text-muted);
+      opacity: 0.7;
+    }
+
+    /* ==========================================================================
+       LOBBY VIEW
+       ========================================================================== */
+    .lobby-view {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
+      padding: 12px 0 28px;
+    }
+
+    .lobby-hero {
+      text-align: center;
+      max-width: 520px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .lobby-hero h2 {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: clamp(1.5rem, 4vw, 2.2rem);
+      color: var(--gold-light);
+    }
+
+    .lobby-hero p {
+      font-size: 0.92rem;
+      color: var(--text-muted);
+      line-height: 1.45;
+    }
+
+    .lobby-grid {
+      width: 100%;
+      max-width: 780px;
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 18px;
+    }
+
+    @media (max-width: 680px) {
+      .lobby-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .lobby-card {
+      background: var(--surface-panel);
+      border: 1.5px solid var(--gold-muted);
+      border-radius: var(--radius-xl);
+      padding: 22px 20px;
+      box-shadow: var(--shadow-soft), inset 0 1px 0 rgba(243, 208, 107, 0.14);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      backdrop-filter: blur(10px);
+    }
+
+    .lobby-card.highlight {
+      border-color: var(--gold-mid);
+      background: linear-gradient(160deg, rgba(64, 10, 18, 0.8), rgba(28, 4, 8, 0.85));
+    }
+
+    .card-badge {
+      align-self: flex-start;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: rgba(212, 175, 55, 0.18);
+      border: 1px solid var(--gold-muted);
+      color: var(--gold-light);
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+
+    .lobby-card h3 {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 1.3rem;
+      color: var(--text-light);
+    }
+
+    .lobby-card > p {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      line-height: 1.4;
+    }
+
+    .form-group {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .form-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .form-label {
+      font-size: 0.76rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .text-input {
+      width: 100%;
+      padding: 11px 13px;
+      border-radius: var(--radius-md);
+      background: rgba(12, 2, 4, 0.75);
+      border: 1px solid var(--gold-muted);
+      color: var(--text-light);
+      font-size: 0.98rem;
+      font-weight: 600;
+      user-select: text;
+      transition: border-color var(--transition-fast);
+    }
+
+    .text-input:focus {
+      border-color: var(--gold-light);
+    }
+
+    .text-input.code-input {
+      text-transform: uppercase;
+      letter-spacing: 0.25em;
+      font-size: 1.25rem;
+      font-weight: 800;
+      text-align: center;
+      color: var(--gold-light);
+    }
+
+    .lobby-error {
+      width: 100%;
+      max-width: 780px;
+      padding: 12px 16px;
+      border-radius: var(--radius-md);
+      background: rgba(153, 27, 27, 0.45);
+      border: 1px solid rgba(239, 68, 68, 0.65);
+      color: #fecaca;
+      font-size: 0.88rem;
+      font-weight: 600;
+      text-align: center;
+    }
+
+    /* ==========================================================================
+       BUTTONS
+       ========================================================================== */
+    .primary-cta {
+      width: 100%;
+      padding: 13px 18px;
+      border-radius: 999px;
+      background: linear-gradient(180deg, #f7dc84 0%, var(--gold-mid) 58%, #a67f1a 100%);
+      color: #2b090d;
+      font-size: 0.96rem;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      border: 1px solid #fff2c2;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45), 0 0 16px rgba(212, 175, 55, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.75);
+      transition: all var(--transition-fast);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    .primary-cta:hover:not(:disabled) {
+      filter: brightness(1.06);
+      transform: translateY(-1px);
+    }
+
+    .primary-cta:active:not(:disabled) {
+      transform: translateY(1px) scale(0.99);
+    }
+
+    .primary-cta:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+      filter: saturate(0.5);
+    }
+
+    .crimson-cta {
+      width: 100%;
+      padding: 12px 16px;
+      border-radius: 999px;
+      background: linear-gradient(180deg, var(--crimson-bright) 0%, var(--crimson-accent) 100%);
+      color: #fff6d6;
+      font-size: 0.9rem;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      border: 1px solid var(--gold-muted);
+      box-shadow: 0 6px 14px rgba(0, 0, 0, 0.38);
+      transition: all var(--transition-fast);
+    }
+
+    .crimson-cta:hover:not(:disabled) {
+      border-color: var(--gold-light);
+      filter: brightness(1.1);
+    }
+
+    .crimson-cta:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .sec-btn {
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: rgba(15, 2, 4, 0.65);
+      border: 1px solid var(--gold-muted);
+      color: var(--text-light);
+      font-size: 0.8rem;
+      font-weight: 600;
+      transition: all var(--transition-fast);
+      white-space: nowrap;
+    }
+
+    .sec-btn:hover:not(:disabled) {
+      border-color: var(--gold-light);
+      color: var(--gold-light);
+      background: rgba(212, 175, 55, 0.14);
+    }
+
+    .sec-btn:disabled {
+      opacity: 0.38;
+      cursor: not-allowed;
+    }
+
+    /* ==========================================================================
+       GAME TABLE LAYOUT
+       ========================================================================== */
+    .table-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 14px;
+      align-items: start;
+    }
+
+    @media (min-width: 880px) {
+      .table-grid {
+        grid-template-columns: 340px 1fr;
+        gap: 20px;
+        align-items: stretch;
+      }
+    }
+
+    /* Left Column: Stage (Bowl) + Host Code/Controls */
+    .stage-panel {
+      background: var(--surface-panel);
+      border: 1px solid var(--gold-muted);
+      border-radius: var(--radius-xl);
+      padding: 16px;
+      box-shadow: var(--shadow-soft), inset 0 1px 0 rgba(243, 208, 107, 0.12);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .status-banner {
+      width: 100%;
+      min-height: 40px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: rgba(15, 2, 4, 0.65);
+      border: 1px solid rgba(212, 175, 55, 0.28);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      font-size: 0.88rem;
+      font-weight: 700;
+      color: var(--text-muted);
+      transition: all var(--transition-smooth);
+    }
+
+    .status-banner.win {
+      background: linear-gradient(90deg, rgba(22, 101, 52, 0.45), rgba(212, 175, 55, 0.35), rgba(22, 101, 52, 0.45));
+      border-color: var(--gold-light);
+      color: #fff6d6;
+      box-shadow: 0 0 22px rgba(243, 208, 107, 0.32);
+      font-size: 0.98rem;
+      animation: bannerPop 360ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .status-banner.loss {
+      background: rgba(127, 29, 29, 0.55);
+      border-color: rgba(239, 68, 68, 0.6);
+      color: #fecaca;
+    }
+
+    .status-banner.ready {
+      border-color: var(--gold-light);
+      color: var(--gold-light);
+      background: rgba(212, 175, 55, 0.12);
+    }
+
+    @keyframes bannerPop {
+      0% { transform: scale(0.92); opacity: 0.6; }
+      60% { transform: scale(1.04); }
+      100% { transform: scale(1); opacity: 1; }
+    }
+
+    /* Plate & Bowl */
+    .bowl-arena {
+      position: relative;
+      width: min(244px, 66vw);
+      height: min(244px, 66vw);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin: 2px 0;
+    }
+
+    .plate {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      background: radial-gradient(circle at 38% 32%, #ffffff 0%, #f6efe0 48%, #e4d7be 78%, #cbb896 100%);
+      border: 4px solid var(--gold-mid);
+      box-shadow: 0 18px 36px rgba(0, 0, 0, 0.58), inset 0 2px 6px rgba(255, 255, 255, 0.9), inset 0 -10px 22px rgba(130, 102, 60, 0.25);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .plate::before {
+      content: "";
+      position: absolute;
+      inset: 13px;
+      border-radius: 50%;
+      border: 1.5px solid rgba(156, 122, 28, 0.45);
+      pointer-events: none;
+    }
+
+    .plate::after {
+      content: "";
+      position: absolute;
+      inset: 21px;
+      border-radius: 50%;
+      border: 1px dashed rgba(143, 22, 34, 0.2);
+      pointer-events: none;
+    }
+
+    .dice-cluster {
+      position: relative;
+      z-index: 2;
+      width: 158px;
+      height: 140px;
+    }
+
+    .die {
+      position: absolute;
+      width: 62px;
+      height: 62px;
+      border-radius: 14px;
+      background: linear-gradient(145deg, #ffffff 0%, #fbf5e6 60%, #e7dac0 100%);
+      border: 1.5px solid rgba(156, 122, 28, 0.55);
+      box-shadow: 0 8px 14px rgba(28, 12, 10, 0.34), inset 0 2px 2px rgba(255, 255, 255, 0.95);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 7px;
+      transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .die svg { width: 100%; height: 100%; display: block; }
+    .die-0 { top: 4px; left: 50%; transform: translateX(-50%) rotate(-4deg); }
+    .die-1 { bottom: 6px; left: 8px; transform: rotate(7deg); }
+    .die-2 { bottom: 6px; right: 8px; transform: rotate(-6deg); }
+
+    @media (max-width: 360px) {
+      .dice-cluster { width: 138px; height: 122px; }
+      .die { width: 54px; height: 54px; border-radius: 12px; padding: 5px; }
+    }
+
+    .bowl-wrapper {
+      position: absolute;
+      inset: 9px;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+
+    .bowl {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      background: radial-gradient(circle at 32% 28%, #c92a38 0%, #8e1420 38%, #570911 78%, #340409 100%);
+      border: 4px solid var(--gold-mid);
+      box-shadow: 0 20px 38px rgba(0, 0, 0, 0.68), inset 0 8px 18px rgba(255, 215, 160, 0.22), inset 0 -14px 24px rgba(15, 0, 2, 0.72);
+      touch-action: none;
+      transform: translate(150px, -95px) scale(0.86);
+      opacity: 0;
+      pointer-events: none;
+      transition: transform 340ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .bowl.closed {
+      transform: translate(0, 0) scale(1);
+      opacity: 1;
+    }
+
+    .bowl.closed.interactive {
+      pointer-events: auto;
+      cursor: grab;
+    }
+
+    .bowl.closed.interactive:active {
+      cursor: grabbing;
+    }
+
+    .bowl.shaking {
+      animation: shakeBowl 0.88s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+      pointer-events: none;
+    }
+
+    @keyframes shakeBowl {
+      0%, 100% { transform: translate(0, 0) rotate(0deg) scale(1); }
+      10% { transform: translate(-11px, -7px) rotate(-6deg) scale(1.02); }
+      20% { transform: translate(12px, 5px) rotate(6deg) scale(1.01); }
+      30% { transform: translate(-13px, 6px) rotate(-5deg) scale(1.03); }
+      40% { transform: translate(11px, -8px) rotate(7deg) scale(1.01); }
+      50% { transform: translate(-10px, -4px) rotate(-4deg) scale(1.02); }
+      60% { transform: translate(10px, 7px) rotate(5deg) scale(1.02); }
+      70% { transform: translate(-8px, 4px) rotate(-4deg) scale(1.01); }
+      80% { transform: translate(7px, -5px) rotate(3deg) scale(1); }
+      90% { transform: translate(-4px, 2px) rotate(-2deg) scale(1); }
+    }
+
+    .bowl-motif {
+      position: absolute;
+      inset: 13px;
+      border-radius: 50%;
+      border: 1.5px solid rgba(243, 208, 107, 0.55);
+      pointer-events: none;
+    }
+    .bowl-motif::before {
+      content: "";
+      position: absolute;
+      inset: 7px;
+      border-radius: 50%;
+      border: 1px dashed rgba(243, 208, 107, 0.38);
+    }
+
+    .bowl-knob {
+      width: 52px;
+      height: 52px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #fff0bd 0%, var(--gold-light) 35%, var(--gold-mid) 72%, var(--gold-dark) 100%);
+      border: 3px solid #6b4f0f;
+      box-shadow: 0 6px 14px rgba(0, 0, 0, 0.55), inset 0 2px 4px rgba(255, 255, 255, 0.7);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 1.25rem;
+      font-weight: 700;
+      color: #4f0910;
+      pointer-events: none;
+    }
+
+    .drag-hint {
+      font-size: 0.76rem;
+      color: var(--text-muted);
+      min-height: 18px;
+      text-align: center;
+      opacity: 0;
+      transition: opacity var(--transition-smooth);
+    }
+    .drag-hint.visible { opacity: 1; }
+
+    .host-controls {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .host-controls-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    /* Host Code Share Box (vises tydeligt på bordet når der er 0 spillere) */
+    .share-box {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: var(--radius-md);
+      background: rgba(15, 2, 4, 0.6);
+      border: 1px dashed var(--gold-mid);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .share-code-big {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 1.6rem;
+      font-weight: 800;
+      letter-spacing: 0.18em;
+      color: var(--gold-light);
+      line-height: 1;
+    }
+
+    /* Right Column: Stats, Board, Chips, History */
+    .board-column {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .stats-bar {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    @media (max-width: 480px) {
+      .stats-bar {
+        grid-template-columns: 1fr 1fr;
+      }
+      .stat-box.span-mobile {
+        grid-column: span 2;
+      }
+    }
+
+    .stat-box {
+      background: var(--surface-dark);
+      border: 1px solid var(--gold-muted);
+      border-radius: var(--radius-md);
+      padding: 9px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      box-shadow: inset 0 1px 0 rgba(243, 208, 107, 0.1);
+    }
+
+    .stat-label {
+      font-size: 0.68rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+
+    .stat-value {
+      font-size: clamp(1.05rem, 2.5vw, 1.35rem);
+      font-weight: 800;
+      color: var(--gold-light);
+      font-variant-numeric: tabular-nums;
+      line-height: 1.15;
+    }
+    .stat-value.light { color: var(--text-light); }
+
+    /* 6-Symbol Board */
+    .bet-board {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      padding: 12px;
+      background: linear-gradient(160deg, rgba(60, 10, 17, 0.85), rgba(28, 4, 8, 0.9));
+      border: 2px solid var(--gold-mid);
+      border-radius: var(--radius-xl);
+      box-shadow: var(--shadow-soft), inset 0 0 0 1px rgba(243, 208, 107, 0.22);
+    }
+
+    @media (max-width: 500px) {
+      .bet-board {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 9px;
+        padding: 9px;
+      }
+    }
+
+    .tile {
+      position: relative;
+      background: var(--surface-card);
+      border: 2px solid rgba(156, 122, 28, 0.45);
+      border-radius: var(--radius-lg);
+      padding: 12px 8px 10px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      gap: 4px;
+      box-shadow: var(--shadow-card);
+      transition: transform var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast);
+      min-height: 146px;
+      overflow: hidden;
+    }
+
+    @media (max-width: 500px) {
+      .tile { min-height: 126px; padding: 10px 6px 8px; }
+    }
+
+    .tile::before {
+      content: "";
+      position: absolute;
+      inset: 5px;
+      border-radius: 11px;
+      border: 1px solid rgba(212, 175, 55, 0.28);
+      pointer-events: none;
+    }
+
+    .tile.clickable:hover:not(:disabled) {
+      background: var(--surface-card-hover);
+      border-color: var(--gold-mid);
+      transform: translateY(-2px);
+    }
+
+    .tile.clickable:active:not(:disabled) {
+      transform: scale(0.97);
+    }
+
+    .tile:disabled { cursor: default; }
+
+    .tile.has-bet {
+      border-color: var(--crimson-bright);
+      box-shadow: 0 8px 18px rgba(15, 2, 4, 0.45), inset 0 0 0 1px rgba(184, 29, 44, 0.35);
+    }
+
+    .tile.winner {
+      background: #fffcf0;
+      border-color: var(--gold-light);
+      animation: winnerPulse 1.4s ease-in-out infinite;
+    }
+
+    @keyframes winnerPulse {
+      0%, 100% { box-shadow: 0 0 0 2px var(--gold-mid), 0 0 18px rgba(243, 208, 107, 0.45), 0 10px 22px rgba(0, 0, 0, 0.45); }
+      50% { box-shadow: 0 0 0 3px #fff0b8, 0 0 32px rgba(243, 208, 107, 0.85), 0 10px 22px rgba(0, 0, 0, 0.45); }
+    }
+
+    .tile-art {
+      width: 60px;
+      height: 60px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-top: 4px;
+    }
+
+    @media (max-width: 500px) {
+      .tile-art { width: 52px; height: 52px; }
+    }
+
+    .tile-art svg {
+      width: 100%;
+      height: 100%;
+      filter: drop-shadow(0 3px 4px rgba(44, 16, 20, 0.16));
+    }
+
+    .tile-vn {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 1rem;
+      font-weight: 700;
+      color: var(--text-dark);
+      line-height: 1.1;
+    }
+
+    .tile-da {
+      font-size: 0.7rem;
+      font-weight: 600;
+      color: var(--text-dark-muted);
+    }
+
+    .win-badge {
+      position: absolute;
+      top: 7px;
+      left: 7px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: linear-gradient(180deg, #f7dc84, var(--gold-mid));
+      color: #2b090d;
+      font-size: 0.72rem;
+      font-weight: 800;
+      border: 1px solid #fff3c4;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+      opacity: 0;
+      transform: scale(0.6);
+      transition: all 240ms cubic-bezier(0.22, 1, 0.36, 1);
+      pointer-events: none;
+    }
+    .tile.winner .win-badge { opacity: 1; transform: scale(1); }
+
+    /* Total / egen indsats-chip øverst til højre på feltet */
+    .bet-chip-badge {
+      position: absolute;
+      top: 7px;
+      right: 7px;
+      min-width: 30px;
+      height: 30px;
+      padding: 0 6px;
+      border-radius: 999px;
+      background: radial-gradient(circle at 35% 30%, #d92638 0%, #8f1420 75%, #5c0a12 100%);
+      border: 2px dashed #f3d06b;
+      color: #fff8e1;
+      font-size: 0.72rem;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35);
+      opacity: 0;
+      transform: scale(0.5);
+      pointer-events: none;
+      transition: opacity 150ms ease, transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .tile.has-bet .bet-chip-badge { opacity: 1; transform: scale(1); }
+
+    /* Små farvede spiller-badges på feltet (især nyttigt for banken) */
+    .tile-bets-list {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 3px;
+      margin-top: auto;
+      padding-top: 4px;
+      width: 100%;
+    }
+
+    .mini-bet-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 1px 5px;
+      border-radius: 999px;
+      font-size: 0.62rem;
+      font-weight: 700;
+      color: #ffffff;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+    }
+
+    /* Chip Rack (Spillere) */
+    .bet-controls {
+      background: var(--surface-dark);
+      border: 1px solid var(--gold-muted);
+      border-radius: var(--radius-lg);
+      padding: 10px 12px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .chip-rack {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+    }
+
+    .chip {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      font-size: 0.76rem;
+      font-weight: 800;
+      color: #ffffff;
+      border: 3px dashed rgba(255, 255, 255, 0.72);
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.45), inset 0 2px 3px rgba(255, 255, 255, 0.35);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast);
+      position: relative;
+    }
+
+    .chip::after {
+      content: "";
+      position: absolute;
+      inset: 5px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      pointer-events: none;
+    }
+
+    .chip[data-value="10"]  { background: radial-gradient(circle at 35% 30%, #3b82c4, #1d4e89); }
+    .chip[data-value="25"]  { background: radial-gradient(circle at 35% 30%, #2f9e66, #16653e); }
+    .chip[data-value="50"]  { background: radial-gradient(circle at 35% 30%, #d93829, #8c1d13); }
+    .chip[data-value="100"] { background: radial-gradient(circle at 35% 30%, #4b4f58, #1f2228); border-color: #f3d06b; color: #f3d06b; }
+    .chip[data-value="250"] { background: radial-gradient(circle at 35% 30%, #9b3fd1, #5a1882); border-color: #f3d06b; }
+
+    .chip.selected {
+      transform: translateY(-4px) scale(1.08);
+      box-shadow: 0 0 0 2.5px var(--gold-light), 0 0 14px rgba(243, 208, 107, 0.55), 0 8px 14px rgba(0, 0, 0, 0.5);
+    }
+
+    .chip:disabled { opacity: 0.35; cursor: not-allowed; }
+
+    .bet-action-btns {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      margin-left: auto;
+    }
+
+    @media (max-width: 560px) {
+      .bet-controls { justify-content: center; }
+      .bet-action-btns { margin-left: 0; }
+      .chip { width: 41px; height: 41px; font-size: 0.72rem; }
+    }
+
+    /* Historik */
+    .history-bar {
+      background: var(--surface-dark);
+      border: 1px solid var(--gold-muted);
+      border-radius: var(--radius-md);
+      padding: 8px 12px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      overflow: hidden;
+    }
+
+    .history-label {
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .history-list {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      flex: 1;
+    }
+    .history-list::-webkit-scrollbar { display: none; }
+
+    .history-empty {
+      font-size: 0.76rem;
+      color: rgba(214, 191, 160, 0.55);
+      font-style: italic;
+    }
+
+    .history-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 3px 6px;
+      border-radius: 999px;
+      background: rgba(253, 248, 238, 0.92);
+      border: 1px solid rgba(212, 175, 55, 0.6);
+      flex-shrink: 0;
+    }
+    .history-item.latest {
+      border-color: #fff2c2;
+      box-shadow: 0 0 8px rgba(243, 208, 107, 0.5);
+    }
+    .history-item svg { width: 17px; height: 17px; display: block; }
+
+    /* Spillerliste-panel */
+    .players-panel {
+      background: var(--surface-dark);
+      border: 1px solid var(--gold-muted);
+      border-radius: var(--radius-lg);
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .players-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--gold-light);
+    }
+
+    .players-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+      gap: 8px;
+    }
+
+    .player-card {
+      background: rgba(15, 2, 4, 0.62);
+      border: 1px solid rgba(212, 175, 55, 0.22);
+      border-radius: var(--radius-md);
+      padding: 8px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .player-card.offline { opacity: 0.52; }
+
+    .player-info {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .player-name-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.84rem;
+      font-weight: 700;
+      color: var(--text-light);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .p-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .p-dot.off { background: #64748b !important; }
+
+    .player-meta {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.76rem;
+      font-variant-numeric: tabular-nums;
+      color: var(--gold-light);
+      font-weight: 700;
+    }
+
+    .net-tag {
+      font-size: 0.68rem;
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-weight: 800;
+    }
+    .net-tag.pos { background: rgba(34, 197, 94, 0.2); color: #86efac; }
+    .net-tag.neg { background: rgba(239, 68, 68, 0.2); color: #fca5a5; }
+    .net-tag.zero { background: rgba(148, 163, 184, 0.2); color: #cbd5e1; }
+
+    .refill-mini-btn {
+      padding: 4px 8px;
+      border-radius: 999px;
+      background: linear-gradient(180deg, var(--crimson-bright), var(--crimson-accent));
+      border: 1px solid var(--gold-light);
+      color: #fff6d6;
+      font-size: 0.7rem;
+      font-weight: 800;
+      flex-shrink: 0;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: max(20px, env(safe-area-inset-bottom));
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: rgba(20, 3, 6, 0.94);
+      border: 1.5px solid var(--gold-light);
+      color: #fff6d6;
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 0.86rem;
+      font-weight: 700;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 200ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+      z-index: 200;
+      white-space: nowrap;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(10, 1, 3, 0.74);
+      backdrop-filter: blur(6px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 220ms ease;
+    }
+    .modal-backdrop.open { opacity: 1; pointer-events: auto; }
+
+    .modal-card {
+      width: 100%;
+      max-width: 440px;
+      background: linear-gradient(160deg, #32070d, #1c0306);
+      border: 1.5px solid var(--gold-mid);
+      border-radius: var(--radius-xl);
+      padding: 20px;
+      box-shadow: 0 24px 48px rgba(0, 0, 0, 0.65);
+      color: var(--text-light);
+    }
+
+    .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+
+    .modal-title {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 1.2rem;
+      color: var(--gold-light);
+    }
+
+    .modal-body {
+      font-size: 0.88rem;
+      line-height: 1.5;
+      color: var(--text-muted);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .rules-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      background: rgba(15, 2, 4, 0.55);
+      border: 1px solid var(--gold-muted);
+      border-radius: var(--radius-md);
+      padding: 10px 12px;
+      color: var(--text-light);
+    }
+    .rules-list li { display: flex; justify-content: space-between; font-size: 0.85rem; }
+    .rules-list strong { color: var(--gold-light); }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="top-bar">
+      <div class="title-group">
+        <h1 class="game-title">Bầu Cua Cá Cọp</h1>
+        <div class="game-subtitle">
+          <span id="connDot" class="conn-dot"></span>
+          <span id="connText">Multiplayer · PeerJS</span>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button id="roomCodePill" class="room-code-pill hidden" type="button" title="Tryk for at kopiere rumkode">
+          <small>Kode</small>
+          <span id="headerCodeText">----</span>
+        </button>
+
+        <button id="variantToggle" class="variant-toggle hidden" type="button" title="Skift 6. symbol mellem Cọp og Nai">
+          <span class="pill-dot"></span>
+          <span id="variantLabel">Cọp (Tiger)</span>
+        </button>
+
+        <button id="leaveBtn" class="sec-btn hidden" type="button">Forlad</button>
+        <button id="infoBtn" class="icon-btn" type="button" aria-label="Spilleregler" title="Regler">?</button>
+        <button id="muteBtn" class="icon-btn" type="button" aria-label="Slå lyd fra" aria-pressed="true" title="Lyd til/fra"></button>
+      </div>
+    </header>
+
+    <!-- LOBBY VIEW -->
+    <section id="lobbyView" class="lobby-view">
+      <div class="lobby-hero">
+        <h2>Spil sammen om ét bord</h2>
+        <p>Én person opretter bordet som <strong>Bank</strong> og får en 4-tegns kode. Op til 10 spillere kan forbinde fra deres egne mobiler.</p>
+      </div>
+
+      <div id="lobbyError" class="lobby-error hidden" role="alert"></div>
+
+      <div class="lobby-grid">
+        <!-- Opret bord (Host / Bank) -->
+        <div class="lobby-card highlight">
+          <span class="card-badge">Host</span>
+          <h3>Opret bord (Bank)</h3>
+          <p>Du styrer skålen, låser indsatserne og fungerer som bank. Alt afregnes automatisk.</p>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="bankStartInput">Bank-saldo</label>
+              <input id="bankStartInput" class="text-input" type="number" min="1000" step="1000" value="10000" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="playerStartInput">Spiller-saldo</label>
+              <input id="playerStartInput" class="text-input" type="number" min="100" step="100" value="1000" />
+            </div>
+          </div>
+
+          <button id="createRoomBtn" class="primary-cta" type="button">Opret bord</button>
+        </div>
+
+        <!-- Deltag i bord (Spiller) -->
+        <div class="lobby-card">
+          <span class="card-badge">Spiller</span>
+          <h3>Deltag i bord</h3>
+          <p>Indtast den 4-tegns kode fra bankens skærm og vælg dit navn for at sætte dig ved bordet.</p>
+
+          <div class="form-group">
+            <label class="form-label" for="joinCodeInput">Rumkode</label>
+            <input id="joinCodeInput" class="text-input code-input" type="text" maxlength="4" placeholder="A7K2" autocomplete="off" />
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="joinNameInput">Dit navn</label>
+            <input id="joinNameInput" class="text-input" type="text" maxlength="16" placeholder="Fx Minh eller Anders" autocomplete="off" />
+          </div>
+
+          <button id="joinRoomBtn" class="crimson-cta" type="button">Forbind</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- GAME VIEW -->
+    <main id="gameView" class="hidden" style="display:flex; flex-direction:column; gap:14px;">
+      <div class="table-grid">
+        <!-- Left: Bowl Stage & Host Controls -->
+        <section class="stage-panel" aria-label="Terningeskål">
+          <div id="statusBanner" class="status-banner" role="status" aria-live="polite">
+            Indsatser er åbne
+          </div>
+
+          <!-- Tydelig rumkode-boks til hosten -->
+          <div id="hostShareBox" class="share-box hidden">
+            <div>
+              <div class="stat-label">Del rumkode</div>
+              <div id="shareCodeBig" class="share-code-big">----</div>
+            </div>
+            <button id="copyCodeBtn" class="sec-btn" type="button">Kopiér kode</button>
+          </div>
+
+          <div class="bowl-arena">
+            <div class="plate">
+              <div class="dice-cluster">
+                <div class="die die-0" id="die0"></div>
+                <div class="die die-1" id="die1"></div>
+                <div class="die die-2" id="die2"></div>
+              </div>
+            </div>
+
+            <div class="bowl-wrapper">
+              <div class="bowl" id="bowl" role="button" tabindex="0" aria-label="Terningeskål">
+                <div class="bowl-motif"></div>
+                <div class="bowl-knob" aria-hidden="true">福</div>
+              </div>
+            </div>
+          </div>
+
+          <div id="dragHint" class="drag-hint">Træk skålen til side for at kigge/åbne, eller tryk på knappen</div>
+
+          <!-- Host action buttons -->
+          <div id="hostControls" class="host-controls hidden">
+            <div id="hostBettingRow" class="host-controls-row">
+              <button id="lockBtn" class="crimson-cta" type="button">Lås indsatser</button>
+              <button id="shakeBtn" class="primary-cta" type="button">Ryst skål</button>
+            </div>
+            <button id="unlockBtn" class="sec-btn hidden" type="button">Lås op igen</button>
+            <button id="revealBtn" class="primary-cta hidden" type="button">Åbn skål</button>
+            <button id="newRoundBtn" class="primary-cta hidden" type="button">Ny runde</button>
+          </div>
+        </section>
+
+        <!-- Right: Stats, 6-Symbol Board, Chips, History -->
+        <section class="board-column" aria-label="Spillebræt">
+          <div class="stats-bar">
+            <div class="stat-box">
+              <span id="statPrimaryLabel" class="stat-label">Din saldo</span>
+              <span id="statPrimaryValue" class="stat-value">1.000</span>
+            </div>
+            <div class="stat-box">
+              <span id="statSecondaryLabel" class="stat-label">Din indsats</span>
+              <span id="statSecondaryValue" class="stat-value light">0</span>
+            </div>
+            <div class="stat-box span-mobile">
+              <span id="statThirdLabel" class="stat-label">Bankens saldo</span>
+              <span id="statThirdValue" class="stat-value light">10.000</span>
+            </div>
+          </div>
+
+          <div id="betBoard" class="bet-board" role="group" aria-label="Spillefelter"></div>
+
+          <!-- Spillerens jetoner -->
+          <div id="playerControls" class="bet-controls hidden">
+            <div class="chip-rack" id="chipRack" role="group" aria-label="Vælg jetonværdi">
+              <button type="button" class="chip" data-value="10">10</button>
+              <button type="button" class="chip" data-value="25">25</button>
+              <button type="button" class="chip selected" data-value="50">50</button>
+              <button type="button" class="chip" data-value="100">100</button>
+              <button type="button" class="chip" data-value="250">250</button>
+            </div>
+            <div class="bet-action-btns">
+              <button id="clearBtn" class="sec-btn" type="button" disabled>Ryd</button>
+              <button id="repeatBtn" class="sec-btn" type="button" disabled>Gentag</button>
+            </div>
+          </div>
+
+          <!-- Historik -->
+          <div class="history-bar" aria-label="Seneste 8 slag">
+            <span class="history-label">Historik</span>
+            <div id="historyList" class="history-list">
+              <span class="history-empty">Ingen slag endnu</span>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Spillerliste -->
+      <section class="players-panel" aria-label="Spillere ved bordet">
+        <div class="players-header">
+          <span>Spillere ved bordet</span>
+          <span id="playerCountText">0 online</span>
+        </div>
+        <div id="playersGrid" class="players-grid">
+          <span class="history-empty">Venter på at spillere forbinder...</span>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Toast besked -->
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <!-- Regler Modal -->
+  <div id="infoModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modalTitle" class="modal-title">Sådan spiller I</h2>
+        <button id="closeModalBtn" class="icon-btn" type="button" aria-label="Luk">✕</button>
+      </div>
+      <div class="modal-body">
+        <p><strong>Bầu Cua Cá Cọp</strong> er det klassiske vietnamesiske nytårsspil med tre terninger og seks symboler.</p>
+        <p><strong>Banken (Host):</strong> Opretter bordet, deler den 4-tegns kode, ser alles live-indsatser, ryster skålen og åbner den for alle (ved at trække skålen til side eller trykke <em>Åbn skål</em>).</p>
+        <p><strong>Spillere:</strong> Forbinder med koden, vælger jeton og trykker på et eller flere felter, mens indsatserne er åbne.</p>
+        <ul class="rules-list">
+          <li><span>1 ens terning</span><strong>1 : 1 (indsats + 1× gevinst)</strong></li>
+          <li><span>2 ens terninger</span><strong>2 : 1 (indsats + 2× gevinst)</strong></li>
+          <li><span>3 ens terninger</span><strong>3 : 1 (indsats + 3× gevinst)</strong></li>
+        </ul>
+        <p>Mister en spiller forbindelsen, kan de bare forbinde igen med <strong>samme navn</strong> og koden for at beholde deres saldo.</p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      /* ========================================================================
+         1. KONSTANTER & SVG-ILLUSTRATIONER
+         ======================================================================== */
+      const PEER_PREFIX = 'bccc-dk-';
+      const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // uden O, 0, I, 1
+      const MAX_PLAYERS = 10;
+      const STORAGE_NAME = 'baucua_mp_name_v1';
+      const STORAGE_SOUND = 'baucua_mp_sound_v1';
+
+      const PEER_CONFIG = {
+        debug: 1,
+        config: {
+          iceServers: [
+            { urls: 'stun:stun.l.google.com:19302' },
+            { urls: 'stun:stun1.l.google.com:19302' },
+            { urls: 'stun:stun2.l.google.com:19302' }
+          ]
+        }
+      };
+
+      const PLAYER_COLORS = [
+        '#2563eb', '#16a34a', '#9333ea', '#ea580c', '#0891b2',
+        '#db2777', '#4f46e5', '#0d9488', '#ca8a04', '#dc2626'
+      ];
+
+      const SVG_ART = {
+        bau: `
+          <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <defs>
+              <radialGradient id="gBau" cx="38%" cy="32%" r="68%">
+                <stop offset="0%" stop-color="#53d69b"/>
+                <stop offset="50%" stop-color="#1f8a5b"/>
+                <stop offset="100%" stop-color="#0f4d31"/>
+              </radialGradient>
+            </defs>
+            <path d="M50 22 C50 13 57 9 62 11" fill="none" stroke="#6e4423" stroke-width="5.5" stroke-linecap="round"/>
+            <path d="M51 19 C40 12 31 16 33 23 C36 27 45 25 51 19Z" fill="#2fb67c" stroke="#0f4d31" stroke-width="1.8"/>
+            <path d="M50 20 C62 20 69 29 67 39 C65 45 60 48 61 52 C63 57 77 61 76 76 C75 88 64 93 50 93 C36 93 25 88 24 76 C23 61 37 57 39 52 C40 48 35 45 33 39 C31 29 38 20 50 20Z" fill="url(#gBau)" stroke="#0d3d27" stroke-width="2.5"/>
+            <ellipse cx="42" cy="34" rx="4.5" ry="7" transform="rotate(-14 42 34)" fill="#a8f5d1" opacity="0.5"/>
+            <ellipse cx="36" cy="72" rx="5.5" ry="10" transform="rotate(-10 36 72)" fill="#a8f5d1" opacity="0.45"/>
+            <path d="M38 51 Q50 56 62 51" fill="none" stroke="#f3d06b" stroke-width="4.5" stroke-linecap="round"/>
+            <path d="M38 51 Q50 56 62 51" fill="none" stroke="#c81d25" stroke-width="1.8" stroke-linecap="round"/>
+            <circle cx="50" cy="54" r="3.5" fill="#f3d06b" stroke="#8c1d13" stroke-width="1.2"/>
+          </svg>
+        `,
+        cua: `
+          <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <defs>
+              <radialGradient id="gCua" cx="42%" cy="35%" r="65%">
+                <stop offset="0%" stop-color="#ff6b4a"/>
+                <stop offset="55%" stop-color="#d9381e"/>
+                <stop offset="100%" stop-color="#8c1a0b"/>
+              </radialGradient>
+            </defs>
+            <g stroke="#b82914" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" fill="none">
+              <path d="M27 56 L13 51 L8 60"/><path d="M26 65 L12 67 L9 76"/><path d="M31 73 L20 82 L22 90"/>
+              <path d="M73 56 L87 51 L92 60"/><path d="M74 65 L88 67 L91 76"/><path d="M69 73 L80 82 L78 90"/>
+            </g>
+            <path d="M34 45 C22 40 16 28 24 18 C29 12 37 16 35 24 C32 23 29 25 30 28 C33 27 38 29 38 35" fill="#e64227" stroke="#7d1508" stroke-width="2.2" stroke-linejoin="round"/>
+            <path d="M66 45 C78 40 84 28 76 18 C71 12 63 16 65 24 C68 23 71 25 70 28 C67 27 62 29 62 35" fill="#e64227" stroke="#7d1508" stroke-width="2.2" stroke-linejoin="round"/>
+            <ellipse cx="50" cy="61" rx="27" ry="20" fill="url(#gCua)" stroke="#7d1508" stroke-width="2.5"/>
+            <path d="M35 58 Q50 50 65 58" fill="none" stroke="#ffbe9e" stroke-width="2" stroke-linecap="round" opacity="0.6"/>
+            <path d="M40 69 Q50 64 60 69" fill="none" stroke="#7d1508" stroke-width="2" stroke-linecap="round" opacity="0.5"/>
+            <line x1="41" y1="42" x2="39" y2="33" stroke="#b82914" stroke-width="3.5" stroke-linecap="round"/>
+            <line x1="59" y1="42" x2="61" y2="33" stroke="#b82914" stroke-width="3.5" stroke-linecap="round"/>
+            <circle cx="39" cy="31" r="4" fill="#1c1410"/><circle cx="38" cy="30" r="1.4" fill="#ffffff"/>
+            <circle cx="61" cy="31" r="4" fill="#1c1410"/><circle cx="60" cy="30" r="1.4" fill="#ffffff"/>
+          </svg>
+        `,
+        tom: `
+          <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <defs>
+              <linearGradient id="gTom" x1="20%" y1="15%" x2="80%" y2="85%">
+                <stop offset="0%" stop-color="#ff9975"/>
+                <stop offset="50%" stop-color="#f05a35"/>
+                <stop offset="100%" stop-color="#a82c12"/>
+              </linearGradient>
+            </defs>
+            <path d="M44 25 C28 14 14 24 14 40" fill="none" stroke="#d94625" stroke-width="2" stroke-linecap="round"/>
+            <path d="M48 22 C35 8 18 12 12 24" fill="none" stroke="#f05a35" stroke-width="1.6" stroke-linecap="round"/>
+            <path d="M35 72 L20 68 L26 78 L18 85 L34 83 Z" fill="#f05a35" stroke="#8c200b" stroke-width="1.8" stroke-linejoin="round"/>
+            <g stroke="#d94625" stroke-width="2" stroke-linecap="round">
+              <line x1="58" y1="46" x2="49" y2="51"/><line x1="60" y1="54" x2="50" y2="58"/><line x1="57" y1="62" x2="48" y2="65"/>
+            </g>
+            <path d="M42 26 C55 15 76 19 82 35 C87 51 80 71 63 80 C52 86 40 84 33 78 C39 74 44 71 49 69 C58 65 65 56 64 45 C63 36 55 32 45 34 Z" fill="url(#gTom)" stroke="#8c200b" stroke-width="2.4" stroke-linejoin="round"/>
+            <g stroke="#ffd1bf" stroke-width="2" stroke-linecap="round" opacity="0.72">
+              <path d="M62 23 Q60 32 54 35" fill="none"/><path d="M77 33 Q69 39 63 40" fill="none"/>
+              <path d="M82 49 Q73 51 64 49" fill="none"/><path d="M77 65 Q68 63 60 59" fill="none"/>
+              <path d="M64 78 Q58 72 52 67" fill="none"/>
+            </g>
+            <circle cx="51" cy="27" r="3.4" fill="#1c1410"/><circle cx="50" cy="26" r="1.2" fill="#ffffff"/>
+          </svg>
+        `,
+        ca: `
+          <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <defs>
+              <linearGradient id="gCa" x1="15%" y1="20%" x2="85%" y2="80%">
+                <stop offset="0%" stop-color="#4ea1f0"/>
+                <stop offset="55%" stop-color="#1d5fa7"/>
+                <stop offset="100%" stop-color="#0f3361"/>
+              </linearGradient>
+              <linearGradient id="gGoldFin" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#ffe07d"/>
+                <stop offset="100%" stop-color="#c9961a"/>
+              </linearGradient>
+            </defs>
+            <path d="M38 33 C46 16 62 18 68 32 Z" fill="url(#gGoldFin)" stroke="#8a6209" stroke-width="1.8" stroke-linejoin="round"/>
+            <path d="M48 67 C52 80 62 81 66 67 Z" fill="url(#gGoldFin)" stroke="#8a6209" stroke-width="1.8" stroke-linejoin="round"/>
+            <path d="M73 50 C84 36 92 34 91 44 C90 48 86 50 86 50 C86 50 90 52 91 56 C92 66 84 64 73 50Z" fill="url(#gGoldFin)" stroke="#8a6209" stroke-width="2" stroke-linejoin="round"/>
+            <path d="M12 50 C20 30 56 24 76 50 C56 76 20 70 12 50Z" fill="url(#gCa)" stroke="#0c284d" stroke-width="2.4" stroke-linejoin="round"/>
+            <path d="M34 38 C29 45 29 55 34 62" fill="none" stroke="#ffe07d" stroke-width="2.4" stroke-linecap="round"/>
+            <g fill="none" stroke="#a6d4ff" stroke-width="1.8" stroke-linecap="round" opacity="0.65">
+              <path d="M44 41 A6 6 0 0 1 44 51"/><path d="M44 51 A6 6 0 0 1 44 61"/>
+              <path d="M54 39 A6 6 0 0 1 54 49"/><path d="M54 49 A6 6 0 0 1 54 59"/>
+              <path d="M64 45 A6 6 0 0 1 64 55"/>
+            </g>
+            <path d="M39 54 C46 53 50 58 45 64 C41 62 38 58 39 54Z" fill="url(#gGoldFin)" stroke="#8a6209" stroke-width="1.4"/>
+            <circle cx="24" cy="46" r="4" fill="#ffffff"/><circle cx="23.5" cy="46" r="2.3" fill="#0c1c33"/><circle cx="22.8" cy="45" r="0.9" fill="#ffffff"/>
+          </svg>
+        `,
+        ga: `
+          <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <defs>
+              <linearGradient id="gGaBody" x1="20%" y1="15%" x2="80%" y2="85%">
+                <stop offset="0%" stop-color="#f7c948"/>
+                <stop offset="55%" stop-color="#d97706"/>
+                <stop offset="100%" stop-color="#92400e"/>
+              </linearGradient>
+            </defs>
+            <path d="M47 74 L47 89 M47 89 L40 91 M47 89 L53 91" stroke="#c98a12" stroke-width="3.2" stroke-linecap="round"/>
+            <path d="M59 74 L59 89 M59 89 L54 91 M59 89 L66 91" stroke="#c98a12" stroke-width="3.2" stroke-linecap="round"/>
+            <path d="M65 54 C76 36 89 35 88 47 C82 44 76 48 72 56" fill="#0f5132" stroke="#082e1c" stroke-width="1.8"/>
+            <path d="M67 59 C81 46 93 50 89 61 C83 56 76 58 70 63" fill="#c81d25" stroke="#6e0d12" stroke-width="1.8"/>
+            <path d="M66 64 C78 58 88 64 83 72 C77 67 71 67 66 68" fill="#f3b61f" stroke="#8a5a06" stroke-width="1.8"/>
+            <path d="M31 28 C28 19 36 16 39 22 C42 15 51 17 50 24 C54 20 59 24 54 30 Z" fill="#d91e2a" stroke="#750c13" stroke-width="1.8" stroke-linejoin="round"/>
+            <path d="M29 36 L17 39 L29 43 Z" fill="#f5b82e" stroke="#8a5a06" stroke-width="1.6" stroke-linejoin="round"/>
+            <path d="M31 43 C27 49 32 54 36 49 C38 46 36 43 34 42Z" fill="#d91e2a" stroke="#750c13" stroke-width="1.5"/>
+            <path d="M30 34 C31 25 46 24 50 34 C53 42 54 46 61 48 C72 51 74 68 62 74 C50 79 34 74 30 61 C28 53 29 42 30 34Z" fill="url(#gGaBody)" stroke="#6b2b06" stroke-width="2.3"/>
+            <path d="M46 53 C57 50 65 56 61 65 C55 69 44 65 43 58 C43 55 44 54 46 53Z" fill="#c81d25" stroke="#6e0d12" stroke-width="1.8"/>
+            <circle cx="37" cy="34" r="2.8" fill="#1c1410"/><circle cx="36.2" cy="33.2" r="1" fill="#ffffff"/>
+          </svg>
+        `,
+        cop: `
+          <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <defs>
+              <radialGradient id="gCop" cx="50%" cy="40%" r="60%">
+                <stop offset="0%" stop-color="#ffb84d"/>
+                <stop offset="60%" stop-color="#e07a16"/>
+                <stop offset="100%" stop-color="#a34b05"/>
+              </radialGradient>
+            </defs>
+            <circle cx="24" cy="27" r="11" fill="#e07a16" stroke="#24150c" stroke-width="2.4"/>
+            <circle cx="24" cy="27" r="5.5" fill="#fde6c4"/>
+            <circle cx="76" cy="27" r="11" fill="#e07a16" stroke="#24150c" stroke-width="2.4"/>
+            <circle cx="76" cy="27" r="5.5" fill="#fde6c4"/>
+            <path d="M50 20 C72 20 84 35 82 56 C80 74 67 84 50 84 C33 84 20 74 18 56 C16 35 28 20 50 20Z" fill="url(#gCop)" stroke="#24150c" stroke-width="2.5"/>
+            <ellipse cx="50" cy="67" rx="18" ry="13" fill="#fff3e0"/>
+            <g stroke="#1c120c" stroke-width="3.4" stroke-linecap="round">
+              <line x1="41" y1="29" x2="59" y2="29"/><line x1="43" y1="36" x2="57" y2="36"/><line x1="50" y1="26" x2="50" y2="41"/>
+            </g>
+            <g fill="#1c120c">
+              <path d="M19 46 L31 49 L20 53 Z"/><path d="M20 57 L32 58 L22 63 Z"/>
+              <path d="M81 46 L69 49 L80 53 Z"/><path d="M80 57 L68 58 L78 63 Z"/>
+            </g>
+            <ellipse cx="37" cy="49" rx="4.8" ry="4" fill="#1c120c"/><circle cx="35.8" cy="47.8" r="1.4" fill="#ffffff"/>
+            <ellipse cx="63" cy="49" rx="4.8" ry="4" fill="#1c120c"/><circle cx="61.8" cy="47.8" r="1.4" fill="#ffffff"/>
+            <path d="M43 59 Q50 56 57 59 L50 66 Z" fill="#8f2424"/>
+            <path d="M50 66 L50 71 M43 71 Q46.5 75 50 71 Q53.5 75 57 71" fill="none" stroke="#24150c" stroke-width="2.4" stroke-linecap="round"/>
+          </svg>
+        `,
+        nai: `
+          <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <defs>
+              <radialGradient id="gNai" cx="50%" cy="38%" r="62%">
+                <stop offset="0%" stop-color="#d69158"/>
+                <stop offset="60%" stop-color="#9c5a2b"/>
+                <stop offset="100%" stop-color="#613312"/>
+              </radialGradient>
+            </defs>
+            <g fill="none" stroke="#d4af37" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M40 31 C34 20 26 14 20 12 M30 18 L34 10 M24 14 L18 20"/>
+              <path d="M60 31 C66 20 74 14 80 12 M70 18 L66 10 M76 14 L82 20"/>
+            </g>
+            <ellipse cx="26" cy="42" rx="11" ry="6" transform="rotate(-24 26 42)" fill="#9c5a2b" stroke="#4f270c" stroke-width="2.2"/>
+            <ellipse cx="26" cy="42" rx="6" ry="3" transform="rotate(-24 26 42)" fill="#f3dfc1"/>
+            <ellipse cx="74" cy="42" rx="11" ry="6" transform="rotate(24 74 42)" fill="#9c5a2b" stroke="#4f270c" stroke-width="2.2"/>
+            <ellipse cx="74" cy="42" rx="6" ry="3" transform="rotate(24 74 42)" fill="#f3dfc1"/>
+            <path d="M50 28 C67 28 74 41 71 57 C68 72 60 85 50 85 C40 85 32 72 29 57 C26 41 33 28 50 28Z" fill="url(#gNai)" stroke="#4f270c" stroke-width="2.4"/>
+            <circle cx="43" cy="38" r="2.2" fill="#f7e6cc" opacity="0.8"/>
+            <circle cx="57" cy="38" r="2.2" fill="#f7e6cc" opacity="0.8"/>
+            <circle cx="50" cy="34" r="2" fill="#f7e6cc" opacity="0.7"/>
+            <ellipse cx="50" cy="72" rx="13" ry="11" fill="#f7e6cc"/>
+            <circle cx="38" cy="52" r="4.2" fill="#1c120c"/><circle cx="36.8" cy="50.8" r="1.4" fill="#ffffff"/>
+            <circle cx="62" cy="52" r="4.2" fill="#1c120c"/><circle cx="60.8" cy="50.8" r="1.4" fill="#ffffff"/>
+            <ellipse cx="50" cy="67" rx="5.5" ry="4" fill="#2b170b"/>
+            <path d="M50 71 L50 75 M45 75 Q50 79 55 75" fill="none" stroke="#4f270c" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        `
+      };
+
+      const BASE_SYMBOLS = [
+        { id: 'bau', vn: 'Bầu', da: 'Græskar' },
+        { id: 'cua', vn: 'Cua', da: 'Krabbe' },
+        { id: 'tom', vn: 'Tôm', da: 'Reje' },
+        { id: 'ca',  vn: 'Cá',  da: 'Fisk' },
+        { id: 'ga',  vn: 'Gà',  da: 'Hane' },
+        { id: 'sixth', vn: 'Cọp', da: 'Tiger' }
+      ];
+
+      /* ========================================================================
+         2. LOKAL TILSTAND & NETVÆRKSVARIABLER
+         ======================================================================== */
+      let peer = null;
+      let hostConn = null;        // For spilleren: forbindelse til host
+      let clientConns = new Map(); // For hosten: peerId -> DataConnection
+      let role = null;            // 'host' | 'player' | null
+      let myPlayerKey = null;     // Normaliseret navn for spilleren
+      let selectedChip = 50;
+      let soundEnabled = true;
+      let lastRenderedPhase = null;
+      let secretDice = ['bau', 'cua', 'tom']; // Kun kendt af host indtil REVEALED
+      let shakeTimeout = null;
+      let toastTimer = null;
+
+      // Synkroniseret spiltilstand (autoritativ hos host)
+      let gameState = createEmptyState();
+
+      function createEmptyState() {
+        return {
+          code: '',
+          phase: 'BETTING', // BETTING | LOCKED | SHAKING | READY_TO_REVEAL | REVEALED
+          sixthVariant: 'cop',
+          bankBalance: 10000,
+          bankLastNet: null,
+          startPlayerBalance: 1000,
+          dice: ['bau', 'cua', 'tom'],
+          diceRot: [-4, 7, -6],
+          history: [],
+          players: {} // key -> { key, name, color, balance, bets, lastBets, lastNet, online, peerId }
+        };
+      }
+
+      /* ========================================================================
+         3. DOM-ELEMENTER
+         ======================================================================== */
+      const $ = (id) => document.getElementById(id);
+      const lobbyView = $('lobbyView');
+      const gameView = $('gameView');
+      const lobbyError = $('lobbyError');
+      const connDot = $('connDot');
+      const connText = $('connText');
+      const roomCodePill = $('roomCodePill');
+      const headerCodeText = $('headerCodeText');
+      const variantToggle = $('variantToggle');
+      const variantLabel = $('variantLabel');
+      const leaveBtn = $('leaveBtn');
+      const muteBtn = $('muteBtn');
+      const infoBtn = $('infoBtn');
+      const infoModal = $('infoModal');
+      const closeModalBtn = $('closeModalBtn');
+
+      const bankStartInput = $('bankStartInput');
+      const playerStartInput = $('playerStartInput');
+      const createRoomBtn = $('createRoomBtn');
+      const joinCodeInput = $('joinCodeInput');
+      const joinNameInput = $('joinNameInput');
+      const joinRoomBtn = $('joinRoomBtn');
+
+      const statusBanner = $('statusBanner');
+      const hostShareBox = $('hostShareBox');
+      const shareCodeBig = $('shareCodeBig');
+      const copyCodeBtn = $('copyCodeBtn');
+      const bowl = $('bowl');
+      const dragHint = $('dragHint');
+      const diceEls = [$('die0'), $('die1'), $('die2')];
+
+      const hostControls = $('hostControls');
+      const hostBettingRow = $('hostBettingRow');
+      const lockBtn = $('lockBtn');
+      const shakeBtn = $('shakeBtn');
+      const unlockBtn = $('unlockBtn');
+      const revealBtn = $('revealBtn');
+      const newRoundBtn = $('newRoundBtn');
+
+      const statPrimaryLabel = $('statPrimaryLabel');
+      const statPrimaryValue = $('statPrimaryValue');
+      const statSecondaryLabel = $('statSecondaryLabel');
+      const statSecondaryValue = $('statSecondaryValue');
+      const statThirdLabel = $('statThirdLabel');
+      const statThirdValue = $('statThirdValue');
+
+      const betBoard = $('betBoard');
+      const playerControls = $('playerControls');
+      const chipRack = $('chipRack');
+      const clearBtn = $('clearBtn');
+      const repeatBtn = $('repeatBtn');
+      const historyList = $('historyList');
+      const playersGrid = $('playersGrid');
+      const playerCountText = $('playerCountText');
+      const toastEl = $('toast');
+
+      /* ========================================================================
+         4. WEB AUDIO API (SYNTETISEREDE LYDEFFEKTER)
+         ======================================================================== */
+      let audioCtx = null;
+
+      function getCtx() {
+        if (!soundEnabled) return null;
+        try {
+          if (!audioCtx) {
+            const Ctx = window.AudioContext || window.webkitAudioContext;
+            if (!Ctx) return null;
+            audioCtx = new Ctx();
+          }
+          if (audioCtx.state === 'suspended') audioCtx.resume();
+          return audioCtx;
+        } catch { return null; }
+      }
+
+      const SFX = {
+        chip() {
+          const ctx = getCtx(); if (!ctx) return;
+          const now = ctx.currentTime;
+          const o = ctx.createOscillator(), g = ctx.createGain();
+          o.type = 'sine';
+          o.frequency.setValueAtTime(1450, now);
+          o.frequency.exponentialRampToValueAtTime(2100, now + 0.045);
+          g.gain.setValueAtTime(0.001, now);
+          g.gain.linearRampToValueAtTime(0.1, now + 0.005);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 0.075);
+          o.connect(g).connect(ctx.destination);
+          o.start(now); o.stop(now + 0.08);
+        },
+        lock() {
+          const ctx = getCtx(); if (!ctx) return;
+          const now = ctx.currentTime;
+          const o = ctx.createOscillator(), g = ctx.createGain();
+          o.type = 'triangle';
+          o.frequency.setValueAtTime(340, now);
+          o.frequency.exponentialRampToValueAtTime(210, now + 0.09);
+          g.gain.setValueAtTime(0.001, now);
+          g.gain.linearRampToValueAtTime(0.11, now + 0.008);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
+          o.connect(g).connect(ctx.destination);
+          o.start(now); o.stop(now + 0.12);
+        },
+        rattle() {
+          const ctx = getCtx(); if (!ctx) return;
+          const now = ctx.currentTime;
+          for (let i = 0; i < 14; i++) {
+            const t = now + i * 0.056 + Math.random() * 0.025;
+            const o = ctx.createOscillator(), g = ctx.createGain();
+            o.type = 'triangle';
+            const f = 260 + Math.random() * 340;
+            o.frequency.setValueAtTime(f, t);
+            o.frequency.exponentialRampToValueAtTime(f * 0.45, t + 0.032);
+            g.gain.setValueAtTime(0.001, t);
+            g.gain.linearRampToValueAtTime(0.045 + Math.random() * 0.04, t + 0.003);
+            g.gain.exponentialRampToValueAtTime(0.0001, t + 0.038);
+            o.connect(g).connect(ctx.destination);
+            o.start(t); o.stop(t + 0.042);
+          }
+        },
+        open() {
+          const ctx = getCtx(); if (!ctx) return;
+          const now = ctx.currentTime;
+          const o = ctx.createOscillator(), g = ctx.createGain();
+          o.type = 'sine';
+          o.frequency.setValueAtTime(520, now);
+          o.frequency.exponentialRampToValueAtTime(780, now + 0.11);
+          g.gain.setValueAtTime(0.001, now);
+          g.gain.linearRampToValueAtTime(0.09, now + 0.015);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+          o.connect(g).connect(ctx.destination);
+          o.start(now); o.stop(now + 0.18);
+        },
+        win() {
+          const ctx = getCtx(); if (!ctx) return;
+          const now = ctx.currentTime;
+          [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+            const t = now + i * 0.07;
+            const o = ctx.createOscillator(), g = ctx.createGain();
+            o.type = 'sine';
+            o.frequency.setValueAtTime(freq, t);
+            g.gain.setValueAtTime(0.001, t);
+            g.gain.linearRampToValueAtTime(0.11, t + 0.015);
+            g.gain.exponentialRampToValueAtTime(0.0001, t + 0.34);
+            o.connect(g).connect(ctx.destination);
+            o.start(t); o.stop(t + 0.36);
+          });
+        },
+        loss() {
+          const ctx = getCtx(); if (!ctx) return;
+          const now = ctx.currentTime;
+          const o = ctx.createOscillator(), g = ctx.createGain();
+          o.type = 'sine';
+          o.frequency.setValueAtTime(220, now);
+          o.frequency.exponentialRampToValueAtTime(140, now + 0.22);
+          g.gain.setValueAtTime(0.001, now);
+          g.gain.linearRampToValueAtTime(0.08, now + 0.015);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 0.25);
+          o.connect(g).connect(ctx.destination);
+          o.start(now); o.stop(now + 0.27);
+        }
+      };
+
+      /* ========================================================================
+         5. HJÆLPEFUNKTIONER
+         ======================================================================== */
+      const formatNum = (n) => Number(n || 0).toLocaleString('da-DK');
+      const sumObj = (obj) => Object.values(obj || {}).reduce((s, v) => s + Number(v || 0), 0);
+      const normName = (name) => name.trim().toLowerCase();
+
+      function generateCode() {
+        let out = '';
+        for (let i = 0; i < 4; i++) {
+          out += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
+        }
+        return out;
+      }
+
+      function getSymbolInfo(id) {
+        if (id === 'sixth') {
+          return gameState.sixthVariant === 'cop'
+            ? { id: 'sixth', vn: 'Cọp', da: 'Tiger', art: SVG_ART.cop }
+            : { id: 'sixth', vn: 'Nai', da: 'Hjort', art: SVG_ART.nai };
+        }
+        const base = BASE_SYMBOLS.find(s => s.id === id) || BASE_SYMBOLS[0];
+        return { ...base, art: SVG_ART[base.id] };
+      }
+
+      function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2400);
+      }
+
+      function showLobbyError(msg) {
+        lobbyError.textContent = msg;
+        lobbyError.classList.remove('hidden');
+      }
+
+      function clearLobbyError() {
+        lobbyError.classList.add('hidden');
+      }
+
+      function setConnectionStatus(state, text) {
+        connDot.className = 'conn-dot' + (state ? ` ${state}` : '');
+        connText.textContent = text;
+      }
+
+      function copyRoomCode() {
+        const code = gameState.code;
+        if (!code) return;
+        // Brug execCommand('copy') så det virker i iframes/previews
+        const ta = document.createElement('textarea');
+        ta.value = code;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        try {
+          document.execCommand('copy');
+          showToast(`Kode ${code} kopieret!`);
+        } catch {
+          showToast(`Rumkode: ${code}`);
+        }
+        document.body.removeChild(ta);
+      }
+
+      function renderMuteIcon() {
+        muteBtn.setAttribute('aria-pressed', String(soundEnabled));
+        muteBtn.setAttribute('aria-label', soundEnabled ? 'Slå lyd fra' : 'Slå lyd til');
+        muteBtn.innerHTML = soundEnabled
+          ? `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`
+          : `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>`;
+      }
+
+      function buildBoard() {
+        betBoard.innerHTML = '';
+        BASE_SYMBOLS.forEach(sym => {
+          const info = getSymbolInfo(sym.id);
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'tile';
+          btn.dataset.id = sym.id;
+          btn.innerHTML = `
+            <span class="win-badge" aria-hidden="true"></span>
+            <span class="bet-chip-badge" aria-hidden="true"></span>
+            <div class="tile-art">${info.art}</div>
+            <span class="tile-vn">${info.vn}</span>
+            <span class="tile-da">${info.da}</span>
+            <div class="tile-bets-list"></div>
+          `;
+          btn.addEventListener('click', () => {
+            if (role === 'player') onPlayerClickTile(sym.id);
+          });
+          betBoard.appendChild(btn);
+        });
+      }
+
+      /* ========================================================================
+         6. MULTIPLAYER: HOST (BANK) LOGIK
+         ======================================================================== */
+      function startHost(attempt = 0) {
+        if (typeof Peer === 'undefined') {
+          showLobbyError('PeerJS kunne ikke indlæses. Tjek din internetforbindelse.');
+          return;
+        }
+        clearLobbyError();
+        createRoomBtn.disabled = true;
+        createRoomBtn.textContent = 'Opretter bord...';
+        setConnectionStatus('connecting', 'Opretter bord...');
+
+        const code = generateCode();
+        const bankStart = Math.max(1000, Math.floor(Number(bankStartInput.value) || 10000));
+        const playerStart = Math.max(100, Math.floor(Number(playerStartInput.value) || 1000));
+
+        cleanupPeer();
+        peer = new Peer(PEER_PREFIX + code, PEER_CONFIG);
+
+        peer.on('open', () => {
+          role = 'host';
+          gameState = createEmptyState();
+          gameState.code = code;
+          gameState.bankBalance = bankStart;
+          gameState.startPlayerBalance = playerStart;
+          secretDice = ['bau', 'cua', 'tom'];
+          lastRenderedPhase = null;
+
+          createRoomBtn.disabled = false;
+          createRoomBtn.textContent = 'Opret bord';
+          setConnectionStatus('online', 'Bank (Host) · Klar');
+          enterGameView();
+          renderAll();
+          showToast(`Bord ${code} oprettet!`);
+        });
+
+        peer.on('connection', (conn) => {
+          conn.on('open', () => {
+            clientConns.set(conn.peer, conn);
+          });
+
+          conn.on('data', (msg) => {
+            handleHostMessage(conn, msg);
+          });
+
+          const onDisconnect = () => {
+            clientConns.delete(conn.peer);
+            for (const p of Object.values(gameState.players)) {
+              if (p.peerId === conn.peer) {
+                p.online = false;
+                showToast(`${p.name} afbrød`);
+              }
+            }
+            broadcastState();
+            renderAll();
+          };
+
+          conn.on('close', onDisconnect);
+          conn.on('error', onDisconnect);
+        });
+
+        peer.on('error', (err) => {
+          if (err.type === 'unavailable-id' && attempt < 5) {
+            startHost(attempt + 1);
+            return;
+          }
+          createRoomBtn.disabled = false;
+          createRoomBtn.textContent = 'Opret bord';
+          setConnectionStatus('offline', 'Forbindelsesfejl');
+          showLobbyError('Kunne ikke oprette bordet (' + err.type + '). Prøv igen.');
+        });
+      }
+
+      function handleHostMessage(conn, msg) {
+        if (!msg || typeof msg !== 'object') return;
+
+        if (msg.type === 'JOIN') {
+          const rawName = String(msg.name || '').trim().slice(0, 16);
+          if (!rawName) {
+            conn.send({ type: 'ERROR', message: 'Indtast et gyldigt navn.' });
+            return;
+          }
+          const key = normName(rawName);
+          const existing = gameState.players[key];
+
+          if (existing) {
+            if (existing.online && existing.peerId !== conn.peer && clientConns.has(existing.peerId)) {
+              conn.send({ type: 'ERROR', message: `Navnet "${existing.name}" er allerede i brug ved bordet.` });
+              return;
+            }
+            // Genforbind spiller og bevar saldo
+            existing.online = true;
+            existing.peerId = conn.peer;
+            existing.name = rawName;
+            showToast(`${existing.name} er tilbage!`);
+          } else {
+            const count = Object.keys(gameState.players).length;
+            if (count >= MAX_PLAYERS) {
+              conn.send({ type: 'ERROR', message: 'Bordet er fuldt (maks. 10 spillere).' });
+              return;
+            }
+            gameState.players[key] = {
+              key,
+              name: rawName,
+              color: PLAYER_COLORS[count % PLAYER_COLORS.length],
+              balance: gameState.startPlayerBalance,
+              bets: {},
+              lastBets: {},
+              lastNet: null,
+              online: true,
+              peerId: conn.peer
+            };
+            showToast(`${rawName} deltog i bordet!`);
+          }
+
+          conn.send({ type: 'JOINED', playerKey: key });
+          broadcastState();
+          renderAll();
+          return;
+        }
+
+        // Find afsender-spiller
+        const player = Object.values(gameState.players).find(p => p.peerId === conn.peer);
+        if (!player) return;
+
+        if (msg.type === 'BET') {
+          if (gameState.phase !== 'BETTING') return;
+          const sym = String(msg.symbol);
+          const amount = Math.floor(Number(msg.amount));
+          if (!BASE_SYMBOLS.some(s => s.id === sym)) return;
+          if (!amount || amount <= 0 || player.balance < amount) return;
+
+          player.balance -= amount;
+          player.bets[sym] = (player.bets[sym] || 0) + amount;
+          SFX.chip();
+          broadcastState();
+          renderAll();
+        } else if (msg.type === 'CLEAR_BETS') {
+          if (gameState.phase !== 'BETTING') return;
+          const total = sumObj(player.bets);
+          if (total <= 0) return;
+          player.balance += total;
+          player.bets = {};
+          broadcastState();
+          renderAll();
+        } else if (msg.type === 'REPEAT_BETS') {
+          if (gameState.phase !== 'BETTING') return;
+          const lastTotal = sumObj(player.lastBets);
+          if (lastTotal <= 0) return;
+          const curTotal = sumObj(player.bets);
+          if (player.balance + curTotal < lastTotal) return;
+
+          player.balance += curTotal - lastTotal;
+          player.bets = { ...player.lastBets };
+          SFX.chip();
+          broadcastState();
+          renderAll();
+        }
+      }
+
+      function getPublicStateForClients() {
+        // Skjul terningerne for spillere indtil de afsløres
+        const hideDice = gameState.phase !== 'REVEALED' && gameState.history.length === 0
+          ? ['bau', 'cua', 'tom']
+          : (gameState.phase === 'REVEALED' ? gameState.dice : (gameState.history[0] || ['bau', 'cua', 'tom']));
+        return {
+          ...gameState,
+          dice: hideDice
+        };
+      }
+
+      function broadcastState() {
+        if (role !== 'host') return;
+        const payload = { type: 'STATE', state: getPublicStateForClients() };
+        for (const conn of clientConns.values()) {
+          if (conn.open) {
+            try { conn.send(payload); } catch { /* ignorer */ }
+          }
+        }
+      }
+
+      // Host-handlinger
+      function hostLockBets() {
+        if (role !== 'host' || gameState.phase !== 'BETTING') return;
+        gameState.phase = 'LOCKED';
+        broadcastState();
+        renderAll();
+      }
+
+      function hostUnlockBets() {
+        if (role !== 'host' || gameState.phase !== 'LOCKED') return;
+        gameState.phase = 'BETTING';
+        broadcastState();
+        renderAll();
+      }
+
+      function hostShakeBowl() {
+        if (role !== 'host') return;
+        if (gameState.phase !== 'BETTING' && gameState.phase !== 'LOCKED') return;
+
+        // Generer 3 nye tilfældige terninger (gemmes hemmeligt hos host indtil åbning)
+        const ids = BASE_SYMBOLS.map(s => s.id);
+        secretDice = [
+          ids[Math.floor(Math.random() * 6)],
+          ids[Math.floor(Math.random() * 6)],
+          ids[Math.floor(Math.random() * 6)]
+        ];
+        gameState.diceRot = [
+          -10 + Math.random() * 20,
+          -12 + Math.random() * 24,
+          -12 + Math.random() * 24
+        ];
+        // Host må gerne have dem på skærmen bag skålen, så host kan "kigge"
+        gameState.dice = [...secretDice];
+        gameState.phase = 'SHAKING';
+        broadcastState();
+        renderAll();
+
+        clearTimeout(shakeTimeout);
+        shakeTimeout = setTimeout(() => {
+          if (role !== 'host' || gameState.phase !== 'SHAKING') return;
+          gameState.phase = 'READY_TO_REVEAL';
+          broadcastState();
+          renderAll();
+        }, 900);
+      }
+
+      function hostRevealBowl(dirX = 160, dirY = -100) {
+        if (role !== 'host' || gameState.phase !== 'READY_TO_REVEAL') return;
+
+        gameState.dice = [...secretDice];
+        gameState.phase = 'REVEALED';
+
+        // Historik (maks 8)
+        gameState.history.unshift([...secretDice]);
+        if (gameState.history.length > 8) gameState.history.pop();
+
+        // Tæl forekomster
+        const counts = {};
+        secretDice.forEach(id => { counts[id] = (counts[id] || 0) + 1; });
+
+        // Automatisk afregning
+        let totalPlayerNet = 0;
+        let anyBet = false;
+
+        for (const p of Object.values(gameState.players)) {
+          const totalBet = sumObj(p.bets);
+          if (totalBet > 0) {
+            anyBet = true;
+            p.lastBets = { ...p.bets };
+            let totalReturn = 0;
+            for (const [sym, stake] of Object.entries(p.bets)) {
+              const k = counts[sym] || 0;
+              if (k > 0) totalReturn += stake * (k + 1);
+            }
+            const net = totalReturn - totalBet;
+            p.balance += totalReturn;
+            p.lastNet = net;
+            totalPlayerNet += net;
+          } else {
+            p.lastNet = null;
+          }
+        }
+
+        if (anyBet) {
+          gameState.bankLastNet = -totalPlayerNet;
+          gameState.bankBalance += gameState.bankLastNet;
+        } else {
+          gameState.bankLastNet = null;
+        }
+
+        // Glid skålen væk i træk-retningen hos host
+        animateBowlAway(dirX, dirY);
+
+        broadcastState();
+        renderAll();
+      }
+
+      function hostNewRound() {
+        if (role !== 'host' || gameState.phase !== 'REVEALED') return;
+        for (const p of Object.values(gameState.players)) {
+          p.bets = {};
+        }
+        gameState.phase = 'BETTING';
+        broadcastState();
+        renderAll();
+      }
+
+      function hostToggleVariant() {
+        if (role !== 'host') return;
+        gameState.sixthVariant = gameState.sixthVariant === 'cop' ? 'nai' : 'cop';
+        broadcastState();
+        renderAll();
+      }
+
+      function hostRefillPlayer(playerKey) {
+        if (role !== 'host') return;
+        const p = gameState.players[playerKey];
+        if (!p) return;
+        p.balance += 1000;
+        SFX.chip();
+        showToast(`Gav ${p.name} +1.000`);
+        broadcastState();
+        renderAll();
+      }
+
+      /* ========================================================================
+         7. MULTIPLAYER: SPILLER (KLIENT) LOGIK
+         ======================================================================== */
+      function startJoin() {
+        if (typeof Peer === 'undefined') {
+          showLobbyError('PeerJS kunne ikke indlæses. Tjek din internetforbindelse.');
+          return;
+        }
+        const code = joinCodeInput.value.trim().toUpperCase();
+        const name = joinNameInput.value.trim().slice(0, 16);
+
+        if (code.length !== 4) {
+          showLobbyError('Indtast en 4-tegns rumkode.');
+          return;
+        }
+        if (!name) {
+          showLobbyError('Indtast dit navn.');
+          return;
+        }
+
+        try { localStorage.setItem(STORAGE_NAME, name); } catch { /* ignorer */ }
+        clearLobbyError();
+        joinRoomBtn.disabled = true;
+        joinRoomBtn.textContent = 'Forbinder...';
+        setConnectionStatus('connecting', 'Forbinder til bord...');
+
+        cleanupPeer();
+        peer = new Peer(PEER_CONFIG);
+
+        const connectTimeout = setTimeout(() => {
+          if (role !== 'player') {
+            joinRoomBtn.disabled = false;
+            joinRoomBtn.textContent = 'Forbind';
+            setConnectionStatus('offline', 'Timeout');
+            showLobbyError('Kunne ikke finde bordet. Tjek at koden er rigtig, og at banken er åben.');
+            cleanupPeer();
+          }
+        }, 9000);
+
+        peer.on('open', () => {
+          hostConn = peer.connect(PEER_PREFIX + code, { reliable: true });
+
+          hostConn.on('open', () => {
+            hostConn.send({ type: 'JOIN', name });
+          });
+
+          hostConn.on('data', (msg) => {
+            if (!msg || typeof msg !== 'object') return;
+            if (msg.type === 'ERROR') {
+              clearTimeout(connectTimeout);
+              joinRoomBtn.disabled = false;
+              joinRoomBtn.textContent = 'Forbind';
+              setConnectionStatus('offline', 'Afvist');
+              showLobbyError(msg.message || 'Kunne ikke deltage.');
+              cleanupPeer();
+            } else if (msg.type === 'JOINED') {
+              clearTimeout(connectTimeout);
+              role = 'player';
+              myPlayerKey = msg.playerKey;
+              lastRenderedPhase = null;
+              joinRoomBtn.disabled = false;
+              joinRoomBtn.textContent = 'Forbind';
+              setConnectionStatus('online', `Tilsluttet som ${name}`);
+              enterGameView();
+            } else if (msg.type === 'STATE') {
+              gameState = msg.state;
+              renderAll();
+            }
+          });
+
+          const onLost = () => {
+            clearTimeout(connectTimeout);
+            if (role === 'player') {
+              setConnectionStatus('offline', 'Forbindelse tabt');
+              showToast('Forbindelsen til banken blev afbrudt.');
+              leaveToLobby('Forbindelsen til banken blev tabt. Du kan genforbinde med samme navn.');
+            }
+          };
+
+          hostConn.on('close', onLost);
+          hostConn.on('error', onLost);
+        });
+
+        peer.on('error', (err) => {
+          clearTimeout(connectTimeout);
+          joinRoomBtn.disabled = false;
+          joinRoomBtn.textContent = 'Forbind';
+          setConnectionStatus('offline', 'Fejl');
+          if (err.type === 'peer-unavailable') {
+            showLobbyError(`Ingen bank fundet med koden "${code}".`);
+          } else {
+            showLobbyError('Netværksfejl (' + err.type + '). Prøv igen.');
+          }
+        });
+      }
+
+      function sendToHost(msg) {
+        if (role === 'player' && hostConn && hostConn.open) {
+          hostConn.send(msg);
+        }
+      }
+
+      function onPlayerClickTile(symId) {
+        if (gameState.phase !== 'BETTING') return;
+        const me = gameState.players[myPlayerKey];
+        if (!me || me.balance < selectedChip) return;
+        SFX.chip();
+        sendToHost({ type: 'BET', symbol: symId, amount: selectedChip });
+      }
+
+      function cleanupPeer() {
+        clearTimeout(shakeTimeout);
+        if (hostConn) { try { hostConn.close(); } catch {} hostConn = null; }
+        for (const c of clientConns.values()) { try { c.close(); } catch {} }
+        clientConns.clear();
+        if (peer) { try { peer.destroy(); } catch {} peer = null; }
+      }
+
+      function enterGameView() {
+        lobbyView.classList.add('hidden');
+        gameView.classList.remove('hidden');
+        roomCodePill.classList.remove('hidden');
+        variantToggle.classList.remove('hidden');
+        leaveBtn.classList.remove('hidden');
+
+        variantToggle.disabled = role !== 'host';
+        hostControls.classList.toggle('hidden', role !== 'host');
+        hostShareBox.classList.toggle('hidden', role !== 'host');
+        playerControls.classList.toggle('hidden', role !== 'player');
+      }
+
+      function leaveToLobby(errorMsg = '') {
+        cleanupPeer();
+        role = null;
+        myPlayerKey = null;
+        lastRenderedPhase = null;
+        gameState = createEmptyState();
+
+        gameView.classList.add('hidden');
+        lobbyView.classList.remove('hidden');
+        roomCodePill.classList.add('hidden');
+        variantToggle.classList.add('hidden');
+        leaveBtn.classList.add('hidden');
+        setConnectionStatus('', 'Multiplayer · PeerJS');
+
+        if (errorMsg) showLobbyError(errorMsg);
+        else clearLobbyError();
+      }
+
+      /* ========================================================================
+         8. RENDERING & ANIMATION
+         ======================================================================== */
+      function animateBowlAway(dirX = 160, dirY = -100) {
+        const dist = Math.hypot(dirX, dirY) || 1;
+        const tx = (dirX / dist) * 200;
+        const ty = (dirY / dist) * 160;
+        bowl.style.transition = 'transform 340ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease';
+        bowl.style.transform = `translate(${tx}px, ${ty}px) scale(0.86)`;
+        bowl.style.opacity = '0';
+        bowl.classList.remove('closed', 'interactive', 'shaking');
+      }
+
+      function handlePhaseTransitionEffects(newPhase) {
+        if (newPhase === lastRenderedPhase) return;
+        const prev = lastRenderedPhase;
+        lastRenderedPhase = newPhase;
+
+        if (newPhase === 'LOCKED' && prev === 'BETTING') {
+          SFX.lock();
+        } else if (newPhase === 'SHAKING') {
+          bowl.style.transition = '';
+          bowl.style.transform = '';
+          bowl.style.opacity = '';
+          bowl.classList.remove('interactive');
+          bowl.classList.add('closed');
+          void bowl.offsetWidth;
+          bowl.classList.add('shaking');
+          SFX.rattle();
+        } else if (newPhase === 'READY_TO_REVEAL') {
+          bowl.classList.remove('shaking');
+          bowl.classList.add('closed');
+          bowl.classList.toggle('interactive', role === 'host');
+          bowl.style.transition = 'transform 220ms ease';
+          bowl.style.transform = 'translate(0, 0) scale(1)';
+          bowl.style.opacity = '1';
+        } else if (newPhase === 'REVEALED') {
+          if (prev === 'READY_TO_REVEAL' || prev === 'SHAKING') {
+            SFX.open();
+            if (role !== 'host') animateBowlAway();
+            // Spil gevinst/tab-lyd
+            if (role === 'player') {
+              const me = gameState.players[myPlayerKey];
+              if (me && me.lastNet !== null) {
+                if (me.lastNet > 0) SFX.win();
+                else if (me.lastNet < 0) SFX.loss();
+              }
+            } else if (role === 'host' && gameState.bankLastNet !== null) {
+              if (gameState.bankLastNet > 0) SFX.win();
+              else if (gameState.bankLastNet < 0) SFX.loss();
+            }
+          } else {
+            // Joined mid-reveal
+            bowl.classList.remove('closed', 'interactive', 'shaking');
+            bowl.style.opacity = '0';
+          }
+        } else if (newPhase === 'BETTING') {
+          bowl.classList.remove('closed', 'interactive', 'shaking');
+          bowl.style.opacity = '0';
+        }
+      }
+
+      function renderAll() {
+        if (!role) return;
+
+        handlePhaseTransitionEffects(gameState.phase);
+
+        // Header code & variant
+        headerCodeText.textContent = gameState.code;
+        shareCodeBig.textContent = gameState.code;
+        const sixthInfo = getSymbolInfo('sixth');
+        variantLabel.textContent = `${sixthInfo.vn} (${sixthInfo.da})`;
+
+        // Dice
+        gameState.dice.forEach((id, i) => {
+          const info = getSymbolInfo(id);
+          diceEls[i].innerHTML = info.art;
+          const rot = gameState.diceRot[i] || 0;
+          diceEls[i].style.transform = i === 0
+            ? `translateX(-50%) rotate(${rot}deg)`
+            : `rotate(${rot}deg)`;
+        });
+
+        // Skjul share-box når der er mindst 1 spiller online (koden er stadig i topbaren)
+        const playerList = Object.values(gameState.players);
+        const onlineCount = playerList.filter(p => p.online).length;
+        if (role === 'host') {
+          hostShareBox.classList.toggle('hidden', onlineCount > 0);
+        }
+
+        // Beregn samlede indsatser på bordet
+        const totalTableBet = playerList.reduce((s, p) => s + sumObj(p.bets), 0);
+        const me = role === 'player' ? gameState.players[myPlayerKey] : null;
+        const myBet = me ? sumObj(me.bets) : 0;
+
+        // Stats bar
+        if (role === 'host') {
+          statPrimaryLabel.textContent = 'Bankens saldo';
+          statPrimaryValue.textContent = formatNum(gameState.bankBalance);
+          statSecondaryLabel.textContent = 'Total indsats';
+          statSecondaryValue.textContent = formatNum(totalTableBet);
+          statThirdLabel.textContent = 'Spillere online';
+          statThirdValue.textContent = `${onlineCount}`;
+        } else {
+          statPrimaryLabel.textContent = 'Din saldo';
+          statPrimaryValue.textContent = formatNum(me ? me.balance : 0);
+          statSecondaryLabel.textContent = 'Din indsats';
+          statSecondaryValue.textContent = formatNum(myBet);
+          statThirdLabel.textContent = 'Bankens saldo';
+          statThirdValue.textContent = formatNum(gameState.bankBalance);
+        }
+
+        // Status banner
+        statusBanner.className = 'status-banner';
+        const ph = gameState.phase;
+        if (ph === 'BETTING') {
+          statusBanner.textContent = role === 'host'
+            ? 'Indsatser er åbne — vent på spillerne'
+            : 'Placer dine jetoner på brættet!';
+        } else if (ph === 'LOCKED') {
+          statusBanner.classList.add('ready');
+          statusBanner.textContent = role === 'host'
+            ? 'Indsatser låst — klar til at ryste!'
+            : 'Indsatser låst — banken ryster snart...';
+        } else if (ph === 'SHAKING') {
+          statusBanner.classList.add('ready');
+          statusBanner.textContent = 'Ryster terningerne...';
+        } else if (ph === 'READY_TO_REVEAL') {
+          statusBanner.classList.add('ready');
+          statusBanner.textContent = role === 'host'
+            ? 'Klar! Træk skålen til side eller tryk Åbn skål'
+            : 'Venter på at banken åbner skålen...';
+        } else if (ph === 'REVEALED') {
+          if (role === 'host') {
+            if (gameState.bankLastNet === null) {
+              statusBanner.textContent = 'Resultat vist — ingen indsatser';
+            } else if (gameState.bankLastNet > 0) {
+              statusBanner.classList.add('win');
+              statusBanner.textContent = `Banken vandt +${formatNum(gameState.bankLastNet)}!`;
+            } else if (gameState.bankLastNet < 0) {
+              statusBanner.classList.add('loss');
+              statusBanner.textContent = `Banken betalte ${formatNum(gameState.bankLastNet)}`;
+            } else {
+              statusBanner.classList.add('ready');
+              statusBanner.textContent = 'Lige op! 0';
+            }
+          } else if (me) {
+            if (me.lastNet === null) {
+              statusBanner.textContent = 'Resultat vist — du satsede ikke';
+            } else if (me.lastNet > 0) {
+              statusBanner.classList.add('win');
+              statusBanner.textContent = `Du vandt +${formatNum(me.lastNet)}!`;
+            } else if (me.lastNet < 0) {
+              statusBanner.classList.add('loss');
+              statusBanner.textContent = `Du tabte ${formatNum(me.lastNet)}`;
+            } else {
+              statusBanner.classList.add('ready');
+              statusBanner.textContent = 'Lige op! 0';
+            }
+          }
+        }
+
+        // Drag hint (kun host i READY_TO_REVEAL)
+        dragHint.classList.toggle('visible', role === 'host' && ph === 'READY_TO_REVEAL');
+
+        // Host controls
+        if (role === 'host') {
+          hostBettingRow.classList.toggle('hidden', ph !== 'BETTING' && ph !== 'LOCKED');
+          lockBtn.classList.toggle('hidden', ph === 'LOCKED');
+          unlockBtn.classList.toggle('hidden', ph !== 'LOCKED');
+          shakeBtn.disabled = ph === 'SHAKING';
+          shakeBtn.textContent = ph === 'SHAKING' ? 'Ryster...' : 'Ryst skål';
+          revealBtn.classList.toggle('hidden', ph !== 'READY_TO_REVEAL');
+          newRoundBtn.classList.toggle('hidden', ph !== 'REVEALED');
+          if (ph === 'LOCKED') {
+            hostBettingRow.style.gridTemplateColumns = '1fr';
+          } else {
+            hostBettingRow.style.gridTemplateColumns = '1fr 1fr';
+          }
+        }
+
+        // Opdater de 6 spillefelter
+        const counts = {};
+        if (ph === 'REVEALED') {
+          gameState.dice.forEach(id => { counts[id] = (counts[id] || 0) + 1; });
+        }
+
+        betBoard.querySelectorAll('.tile').forEach(tile => {
+          const id = tile.dataset.id;
+          const info = getSymbolInfo(id);
+          tile.querySelector('.tile-art').innerHTML = info.art;
+          tile.querySelector('.tile-vn').textContent = info.vn;
+          tile.querySelector('.tile-da').textContent = info.da;
+
+          const canClick = role === 'player' && ph === 'BETTING';
+          tile.classList.toggle('clickable', canClick);
+          tile.disabled = !canClick;
+
+          // Vinder-highlight
+          const k = counts[id] || 0;
+          tile.classList.toggle('winner', ph === 'REVEALED' && k > 0);
+          tile.querySelector('.win-badge').textContent = k > 0 ? `x${k}` : '';
+
+          // Indsatser på feltet
+          let fieldTotal = 0;
+          const pillsHtml = [];
+          playerList.forEach(p => {
+            const amt = (p.bets && p.bets[id]) || 0;
+            if (amt > 0) {
+              fieldTotal += amt;
+              const shortName = p.name.length > 7 ? p.name.slice(0, 6) + '…' : p.name;
+              pillsHtml.push(`<span class="mini-bet-pill" style="background:${p.color}">${shortName} ${formatNum(amt)}</span>`);
+            }
+          });
+
+          const badgeAmount = role === 'host' ? fieldTotal : ((me && me.bets && me.bets[id]) || 0);
+          tile.classList.toggle('has-bet', badgeAmount > 0);
+          if (badgeAmount > 0) {
+            tile.querySelector('.bet-chip-badge').textContent = formatNum(badgeAmount);
+          }
+
+          // Vis farvede spiller-badges (host ser altid alle; spiller ser alle når der er indsatser)
+          tile.querySelector('.tile-bets-list').innerHTML = pillsHtml.join('');
+        });
+
+        // Spillerens jetoner
+        if (role === 'player' && me) {
+          const canBet = ph === 'BETTING';
+          // Auto-nedjuster valgt jeton hvis saldoen er lavere
+          if (selectedChip > me.balance && me.balance >= 10) {
+            const next = [250, 100, 50, 25, 10].find(v => v <= me.balance);
+            if (next) selectedChip = next;
+          }
+          chipRack.querySelectorAll('.chip').forEach(chip => {
+            const val = Number(chip.dataset.value);
+            chip.classList.toggle('selected', val === selectedChip);
+            chip.disabled = !canBet || val > me.balance;
+          });
+          const lastTotal = sumObj(me.lastBets);
+          clearBtn.disabled = !canBet || myBet === 0;
+          repeatBtn.disabled = !canBet || lastTotal === 0 || (me.balance + myBet) < lastTotal;
+        }
+
+        // Historik
+        if (gameState.history.length === 0) {
+          historyList.innerHTML = '<span class="history-empty">Ingen slag endnu</span>';
+        } else {
+          historyList.innerHTML = '';
+          gameState.history.forEach((roll, idx) => {
+            const item = document.createElement('div');
+            item.className = 'history-item' + (idx === 0 ? ' latest' : '');
+            item.innerHTML = roll.map(id => getSymbolInfo(id).art).join('');
+            historyList.appendChild(item);
+          });
+        }
+
+        // Spillerliste
+        playerCountText.textContent = `${onlineCount} online`;
+        if (playerList.length === 0) {
+          playersGrid.innerHTML = '<span class="history-empty">Venter på at spillere forbinder...</span>';
+        } else {
+          playersGrid.innerHTML = '';
+          playerList.forEach(p => {
+            const card = document.createElement('div');
+            card.className = 'player-card' + (p.online ? '' : ' offline');
+
+            let netHtml = '';
+            if (p.lastNet !== null && p.lastNet !== undefined) {
+              const cls = p.lastNet > 0 ? 'pos' : (p.lastNet < 0 ? 'neg' : 'zero');
+              const sign = p.lastNet > 0 ? '+' : '';
+              netHtml = `<span class="net-tag ${cls}">${sign}${formatNum(p.lastNet)}</span>`;
+            }
+
+            const showRefill = role === 'host' && p.balance === 0 && sumObj(p.bets) === 0;
+            card.innerHTML = `
+              <div class="player-info">
+                <div class="player-name-row">
+                  <span class="p-dot ${p.online ? '' : 'off'}" style="background:${p.color}"></span>
+                  <span>${escapeHtml(p.name)}${p.key === myPlayerKey ? ' (dig)' : ''}</span>
+                </div>
+                <div class="player-meta">
+                  <span>${formatNum(p.balance)}</span>
+                  ${netHtml}
+                </div>
+              </div>
+              ${showRefill ? `<button type="button" class="refill-mini-btn" data-key="${p.key}">+1.000</button>` : ''}
+            `;
+            playersGrid.appendChild(card);
+          });
+        }
+      }
+
+      function escapeHtml(str) {
+        return str.replace(/[&<>"']/g, (m) => ({
+          '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        }[m]));
+      }
+
+      /* ========================================================================
+         9. INTERAKTIV SKÅL (KUN HOST I READY_TO_REVEAL)
+         ======================================================================== */
+      let dragging = false, startX = 0, startY = 0, lastDx = 0, lastDy = 0;
+
+      bowl.addEventListener('pointerdown', (e) => {
+        if (role !== 'host' || gameState.phase !== 'READY_TO_REVEAL') return;
+        dragging = true;
+        startX = e.clientX;
+        startY = e.clientY;
+        lastDx = 0; lastDy = 0;
+        bowl.setPointerCapture(e.pointerId);
+        bowl.style.transition = 'none';
+      });
+
+      bowl.addEventListener('pointermove', (e) => {
+        if (!dragging || role !== 'host' || gameState.phase !== 'READY_TO_REVEAL') return;
+        lastDx = e.clientX - startX;
+        lastDy = e.clientY - startY;
+        const rot = Math.max(-18, Math.min(18, lastDx * 0.08));
+        bowl.style.transform = `translate(${lastDx}px, ${lastDy}px) rotate(${rot}deg) scale(1.02)`;
+
+        if (Math.hypot(lastDx, lastDy) > 120) {
+          dragging = false;
+          hostRevealBowl(lastDx, lastDy);
+        }
+      });
+
+      function endDrag() {
+        if (!dragging) return;
+        dragging = false;
+        if (role !== 'host' || gameState.phase !== 'READY_TO_REVEAL') return;
+
+        const dist = Math.hypot(lastDx, lastDy);
+        if (dist <= 10 || dist > 68) {
+          hostRevealBowl(lastDx || 160, lastDy || -100);
+        } else {
+          bowl.style.transition = 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1)';
+          bowl.style.transform = 'translate(0, 0) scale(1)';
+        }
+      }
+
+      bowl.addEventListener('pointerup', endDrag);
+      bowl.addEventListener('pointercancel', endDrag);
+
+      /* ========================================================================
+         10. EVENT LISTENERS & INITIALISERING
+         ======================================================================== */
+      createRoomBtn.addEventListener('click', () => startHost(0));
+      joinRoomBtn.addEventListener('click', startJoin);
+      joinCodeInput.addEventListener('input', () => {
+        joinCodeInput.value = joinCodeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+      });
+      joinNameInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') startJoin();
+      });
+
+      roomCodePill.addEventListener('click', copyRoomCode);
+      copyCodeBtn.addEventListener('click', copyRoomCode);
+      variantToggle.addEventListener('click', hostToggleVariant);
+      leaveBtn.addEventListener('click', () => leaveToLobby());
+
+      lockBtn.addEventListener('click', hostLockBets);
+      unlockBtn.addEventListener('click', hostUnlockBets);
+      shakeBtn.addEventListener('click', hostShakeBowl);
+      revealBtn.addEventListener('click', () => hostRevealBowl());
+      newRoundBtn.addEventListener('click', hostNewRound);
+
+      chipRack.addEventListener('click', (e) => {
+        const chip = e.target.closest('.chip');
+        if (!chip || chip.disabled) return;
+        selectedChip = Number(chip.dataset.value);
+        renderAll();
+      });
+
+      clearBtn.addEventListener('click', () => sendToHost({ type: 'CLEAR_BETS' }));
+      repeatBtn.addEventListener('click', () => sendToHost({ type: 'REPEAT_BETS' }));
+
+      playersGrid.addEventListener('click', (e) => {
+        const btn = e.target.closest('.refill-mini-btn');
+        if (!btn) return;
+        hostRefillPlayer(btn.dataset.key);
+      });
+
+      muteBtn.addEventListener('click', () => {
+        soundEnabled = !soundEnabled;
+        try { localStorage.setItem(STORAGE_SOUND, String(soundEnabled)); } catch {}
+        renderMuteIcon();
+        if (soundEnabled) SFX.chip();
+      });
+
+      infoBtn.addEventListener('click', () => infoModal.classList.add('open'));
+      closeModalBtn.addEventListener('click', () => infoModal.classList.remove('open'));
+      infoModal.addEventListener('click', (e) => {
+        if (e.target === infoModal) infoModal.classList.remove('open');
+      });
+
+      // Init
+      try {
+        const savedName = localStorage.getItem(STORAGE_NAME);
+        if (savedName) joinNameInput.value = savedName;
+        const savedSound = localStorage.getItem(STORAGE_SOUND);
+        if (savedSound !== null) soundEnabled = savedSound === 'true';
+      } catch {}
+
+      buildBoard();
+      renderMuteIcon();
+    })();
+  </script>
+</body>
+</html>
