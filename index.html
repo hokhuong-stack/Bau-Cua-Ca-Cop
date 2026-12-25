@@ -5,6 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>Bầu Cua Cá Cọp — Multiplayer</title>
   <!-- PeerJS til WebRTC multiplayer uden egen server -->
+  <!-- Firebase Realtime Database (5G/4G/Wi-Fi) -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+  <!-- PeerJS til WebRTC multiplayer (backup på Wi-Fi) -->
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <style>
     /* ==========================================================================
@@ -1336,9 +1340,129 @@
     }
     .rules-list li { display: flex; justify-content: space-between; font-size: 0.85rem; }
     .rules-list strong { color: var(--gold-light); }
+
+    /* Confetti canvas */
+    #confettiCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 9999;
+    }
+
+    /* Network mode segmented switch */
+    .mode-card {
+      width: 100%;
+      max-width: 780px;
+      background: var(--surface-dark);
+      border: 1px solid var(--gold-muted);
+      border-radius: var(--radius-lg);
+      padding: 12px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      box-shadow: var(--shadow-soft);
+    }
+    .mode-switch {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      background: rgba(10, 1, 3, 0.72);
+      padding: 4px;
+      border-radius: 999px;
+      border: 1px solid var(--gold-muted);
+    }
+    .mode-btn {
+      padding: 9px 12px;
+      border-radius: 999px;
+      font-size: 0.86rem;
+      font-weight: 700;
+      color: var(--text-muted);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      transition: all var(--transition-fast);
+    }
+    .mode-btn.active {
+      background: linear-gradient(180deg, #f7dc84 0%, var(--gold-mid) 65%, #a67f1a 100%);
+      color: #2b090d;
+      box-shadow: 0 3px 10px rgba(0,0,0,0.4);
+    }
+    .mode-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--green-ok);
+    }
+    .mode-dot.off { background: #64748b; }
+    .mode-hint {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      text-align: center;
+    }
+
+    .fb-textarea {
+      width: 100%;
+      min-height: 120px;
+      padding: 10px 12px;
+      border-radius: var(--radius-md);
+      background: rgba(12, 2, 4, 0.8);
+      border: 1px solid var(--gold-muted);
+      color: var(--text-light);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.78rem;
+      resize: vertical;
+      user-select: text;
+    }
+    .fb-msg {
+      padding: 8px 12px;
+      border-radius: var(--radius-sm);
+      font-size: 0.8rem;
+      font-weight: 600;
+      text-align: center;
+    }
+    .fb-msg.ok { background: rgba(22, 101, 52, 0.45); border: 1px solid var(--green-ok); color: #bbf7d0; }
+    .fb-msg.err { background: rgba(153, 27, 27, 0.45); border: 1px solid var(--red-err); color: #fecaca; }
+
+    .share-actions {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .lang-select {
+      appearance: none;
+      -webkit-appearance: none;
+      padding: 6px 26px 6px 10px;
+      border-radius: 999px;
+      background-color: rgba(15, 2, 4, 0.72);
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23f3d06b' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 8px center;
+      border: 1px solid var(--gold-muted);
+      color: var(--gold-light);
+      font-size: 0.76rem;
+      font-weight: 700;
+      font-family: inherit;
+      cursor: pointer;
+      outline: none;
+      transition: all var(--transition-fast);
+      max-width: 132px;
+    }
+    .lang-select:hover, .lang-select:focus-visible {
+      border-color: var(--gold-light);
+      background-color: rgba(212, 175, 55, 0.16);
+    }
+    .lang-select option {
+      background: #220408;
+      color: #fbf3e4;
+    }
   </style>
 </head>
 <body>
+  <canvas id="confettiCanvas"></canvas>
   <div class="app-shell">
     <!-- Top Header -->
     <header class="top-bar">
@@ -1346,7 +1470,7 @@
         <h1 class="game-title">Bầu Cua Cá Cọp</h1>
         <div class="game-subtitle">
           <span id="connDot" class="conn-dot"></span>
-          <span id="connText">Multiplayer · PeerJS</span>
+          <span id="connText">Multiplayer · Firebase</span>
         </div>
       </div>
 
@@ -1362,8 +1486,17 @@
         </button>
 
         <button id="leaveBtn" class="sec-btn hidden" type="button">Forlad</button>
+        <select id="langSelect" class="lang-select" aria-label="Sprog / Language">
+          <option value="da">🇩🇰 Dansk</option>
+          <option value="en">🇬🇧 English</option>
+          <option value="vi">🇻🇳 Tiếng Việt</option>
+          <option value="zh-CN">🇨🇳 简体中文</option>
+          <option value="zh-TW">🇹🇼 繁體中文</option>
+        </select>
         <button id="infoBtn" class="icon-btn" type="button" aria-label="Spilleregler" title="Regler">?</button>
+        <button id="musicBtn" class="icon-btn" type="button" aria-label="Musik til/fra" aria-pressed="true" title="Musik til/fra">🎵</button>
         <button id="muteBtn" class="icon-btn" type="button" aria-label="Slå lyd fra" aria-pressed="true" title="Lyd til/fra"></button>
+        <button id="settingsBtn" class="icon-btn" type="button" aria-label="Firebase-indstillinger" title="Firebase-indstillinger">⚙️</button>
       </div>
     </header>
 
@@ -1372,6 +1505,18 @@
       <div class="lobby-hero">
         <h2>Spil sammen om ét bord</h2>
         <p>Én person opretter bordet som <strong>Bank</strong> og får en 4-tegns kode. Op til 10 spillere kan forbinde fra deres egne mobiler.</p>
+      </div>
+
+      <div class="mode-card">
+        <div class="mode-switch" id="modeSwitch" role="group" aria-label="Vælg netværk">
+          <button type="button" class="mode-btn active" data-mode="firebase">
+            <span class="mode-dot" id="fbDot"></span> Firebase (5G)
+          </button>
+          <button type="button" class="mode-btn" data-mode="peer">
+            <span class="mode-dot"></span> PeerJS (Wi-Fi)
+          </button>
+        </div>
+        <div id="modeHint" class="mode-hint">Firebase er klar — virker stabilt på tværs af 5G, 4G og Wi-Fi.</div>
       </div>
 
       <div id="lobbyError" class="lobby-error hidden" role="alert"></div>
@@ -1433,7 +1578,10 @@
               <div class="stat-label">Del rumkode</div>
               <div id="shareCodeBig" class="share-code-big">----</div>
             </div>
-            <button id="copyCodeBtn" class="sec-btn" type="button">Kopiér kode</button>
+            <div class="share-actions">
+              <button id="copyCodeBtn" class="sec-btn" type="button">Kopiér kode</button>
+              <button id="copyLinkBtn" class="sec-btn" type="button">🔗 Kopiér link</button>
+            </div>
           </div>
 
           <div class="bowl-arena">
@@ -1527,6 +1675,28 @@
   <!-- Toast besked -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
+  <!-- Firebase Settings Modal -->
+  <div id="settingsModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="settingsTitle" class="modal-title">⚙️ Firebase-indstillinger</h2>
+        <button id="closeSettingsBtn" class="icon-btn" type="button" aria-label="Luk">✕</button>
+      </div>
+      <div class="modal-body">
+        <p>Firebase er allerede indbygget i denne fil (projekt <strong>mine-spil</strong>, mappe <code>baucua/rooms</code>), så alle kan spille direkte over 5G uden opsætning.</p>
+        <div class="form-group">
+          <label class="form-label" for="fbJsonInput">Firebase-konfiguration (JSON)</label>
+          <textarea id="fbJsonInput" class="fb-textarea" placeholder='{"apiKey":"...","databaseURL":"..."}'></textarea>
+        </div>
+        <div id="fbSaveMsg" class="fb-msg hidden"></div>
+        <div class="form-row">
+          <button id="fbClearBtn" class="sec-btn" type="button">Nulstil til standard</button>
+          <button id="fbSaveBtn" class="primary-cta" type="button" style="padding:9px 14px;font-size:0.82rem;">Gem & aktivér</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Regler Modal -->
   <div id="infoModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="modal-card">
@@ -1560,6 +1730,565 @@
       const MAX_PLAYERS = 10;
       const STORAGE_NAME = 'baucua_mp_name_v1';
       const STORAGE_SOUND = 'baucua_mp_sound_v1';
+      const STORAGE_FB = 'baucua_mp_fb_config_v1';
+      const STORAGE_LANG = 'baucua_mp_lang_v1';
+
+      const I18N = {
+        da: {
+          locale: 'da-DK',
+          code_small: 'Kode',
+          leave: 'Forlad',
+          rules_title: 'Regler',
+          music_title: 'Musik til/fra',
+          music_on: 'Musik: TIL (klik for at slå fra)',
+          music_off: 'Musik: FRA (klik for at slå til)',
+          music_toast_on: '🎵 Musik slået til',
+          music_toast_off: '🎵 Musik slået fra',
+          mute_on: 'Slå lyd fra',
+          mute_off: 'Slå lyd til',
+          settings_title: 'Firebase-indstillinger',
+          lobby_h2: 'Spil sammen om ét bord',
+          lobby_p: 'Én person opretter bordet som <strong>Bank</strong> og får en 4-tegns kode. Op til 10 spillere kan forbinde fra deres egne mobiler.',
+          mode_fb: 'Firebase (5G)',
+          mode_peer: 'PeerJS (Wi-Fi)',
+          hint_fb_ok: 'Firebase er klar — virker stabilt på tværs af 5G, 4G og Wi-Fi.',
+          hint_fb_missing: 'Firebase mangler konfiguration. Tryk på ⚙️ øverst til højre.',
+          hint_peer: 'PeerJS er bedst når alle er på samme Wi-Fi eller hotspot.',
+          conn_fb: 'Multiplayer · Firebase',
+          conn_peer: 'Multiplayer · PeerJS',
+          host_badge: 'Host',
+          host_h3: 'Opret bord (Bank)',
+          host_p: 'Du styrer skålen, låser indsatserne og fungerer som bank. Alt afregnes automatisk.',
+          bank_start: 'Bank-saldo',
+          player_start: 'Spiller-saldo',
+          create_btn: 'Opret bord',
+          creating_btn: 'Opretter bord...',
+          player_badge: 'Spiller',
+          player_h3: 'Deltag i bord',
+          player_p: 'Indtast den 4-tegns kode fra bankens skærm og vælg dit navn for at sætte dig ved bordet.',
+          room_code_lbl: 'Rumkode',
+          your_name_lbl: 'Dit navn',
+          join_btn: 'Forbind',
+          joining_btn: 'Forbinder...',
+          share_code_lbl: 'Del rumkode',
+          copy_code: 'Kopiér kode',
+          copy_link: '🔗 Kopiér link',
+          drag_hint: 'Træk skålen til side for at kigge/åbne, eller tryk på knappen',
+          lock_btn: 'Lås indsatser',
+          shake_btn: 'Ryst skål',
+          shaking_btn: 'Ryster...',
+          unlock_btn: 'Lås op igen',
+          reveal_btn: 'Åbn skål',
+          new_round_btn: 'Ny runde',
+          stat_bank_bal: 'Bankens saldo',
+          stat_total_bet: 'Total indsats',
+          stat_players_online: 'Spillere online',
+          stat_your_bal: 'Din saldo',
+          stat_your_bet: 'Din indsats',
+          clear_btn: 'Ryd',
+          repeat_btn: 'Gentag',
+          history_lbl: 'Historik',
+          history_empty: 'Ingen slag endnu',
+          players_header: 'Spillere ved bordet',
+          players_wait: 'Venter på at spillere forbinder...',
+          online_suffix: 'online',
+          you_tag: '(dig)',
+          status_host_betting: 'Indsatser er åbne — vent på spillerne',
+          status_player_betting: 'Placer dine jetoner på brættet!',
+          status_host_locked: 'Indsatser låst — klar til at ryste!',
+          status_player_locked: 'Indsatser låst — banken ryster snart...',
+          status_shaking: 'Ryster terningerne...',
+          status_host_ready: 'Klar! Træk skålen til side eller tryk Åbn skål',
+          status_player_ready: 'Venter på at banken åbner skålen...',
+          status_reveal_none: 'Resultat vist — ingen indsatser',
+          status_reveal_no_bet: 'Resultat vist — du satsede ikke',
+          status_bank_won: 'Banken vandt +{n}!',
+          status_bank_paid: 'Banken betalte {n}',
+          status_you_won: 'Du vandt +{n}!',
+          status_you_lost: 'Du tabte {n}',
+          status_even: 'Lige op! 0',
+          modal_rules_title: 'Sådan spiller I',
+          modal_rules_p1: '<strong>Bầu Cua Cá Cọp</strong> er det klassiske vietnamesiske nytårsspil med tre terninger og seks symboler.',
+          modal_rules_p2: '<strong>Banken (Host):</strong> Opretter bordet, deler den 4-tegns kode, ser alles live-indsatser, ryster skålen og åbner den for alle (ved at trække skålen til side eller trykke <em>Åbn skål</em>).',
+          modal_rules_p3: '<strong>Spillere:</strong> Forbinder med koden, vælger jeton og trykker på et eller flere felter, mens indsatserne er åbne.',
+          rule_1_l: '1 ens terning', rule_1_r: '1 : 1 (indsats + 1× gevinst)',
+          rule_2_l: '2 ens terninger', rule_2_r: '2 : 1 (indsats + 2× gevinst)',
+          rule_3_l: '3 ens terninger', rule_3_r: '3 : 1 (indsats + 3× gevinst)',
+          modal_rules_p4: 'Mister en spiller forbindelsen, kan de bare forbinde igen med <strong>samme navn</strong> og koden for at beholde deres saldo.',
+          modal_settings_p: 'Firebase er allerede indbygget i denne fil (projekt <strong>mine-spil</strong>, mappe <code>baucua/rooms</code>), så alle kan spille direkte over 5G uden opsætning.',
+          fb_json_lbl: 'Firebase-konfiguration (JSON)',
+          fb_reset_btn: 'Nulstil til standard',
+          fb_save_btn: 'Gem & aktivér',
+          symbols: { bau: 'Græskar', cua: 'Krabbe', tom: 'Reje', ca: 'Fisk', ga: 'Hane', cop: 'Tiger', nai: 'Hjort' }
+        },
+        en: {
+          locale: 'en-US',
+          code_small: 'Code',
+          leave: 'Leave',
+          rules_title: 'Rules',
+          music_title: 'Music on/off',
+          music_on: 'Music: ON (click to mute)',
+          music_off: 'Music: OFF (click to enable)',
+          music_toast_on: '🎵 Music turned on',
+          music_toast_off: '🎵 Music turned off',
+          mute_on: 'Mute sound',
+          mute_off: 'Unmute sound',
+          settings_title: 'Firebase Settings',
+          lobby_h2: 'Play together at one table',
+          lobby_p: 'One person creates the table as <strong>Banker</strong> and gets a 4-character code. Up to 10 players can join from their own phones.',
+          mode_fb: 'Firebase (5G)',
+          mode_peer: 'PeerJS (Wi-Fi)',
+          hint_fb_ok: 'Firebase is ready — works reliably across 5G, 4G and Wi-Fi.',
+          hint_fb_missing: 'Firebase config is missing. Tap ⚙️ in the top right.',
+          hint_peer: 'PeerJS works best when everyone is on the same Wi-Fi or hotspot.',
+          conn_fb: 'Multiplayer · Firebase',
+          conn_peer: 'Multiplayer · PeerJS',
+          host_badge: 'Host',
+          host_h3: 'Create table (Bank)',
+          host_p: 'You control the bowl, lock bets, and act as the banker. Everything settles automatically.',
+          bank_start: 'Bank balance',
+          player_start: 'Player balance',
+          create_btn: 'Create table',
+          creating_btn: 'Creating table...',
+          player_badge: 'Player',
+          player_h3: 'Join table',
+          player_p: 'Enter the 4-character code from the banker’s screen and pick your name to sit at the table.',
+          room_code_lbl: 'Room code',
+          your_name_lbl: 'Your name',
+          join_btn: 'Connect',
+          joining_btn: 'Connecting...',
+          share_code_lbl: 'Share room code',
+          copy_code: 'Copy code',
+          copy_link: '🔗 Copy link',
+          drag_hint: 'Drag the bowl aside to peek/open, or press the button',
+          lock_btn: 'Lock bets',
+          shake_btn: 'Shake bowl',
+          shaking_btn: 'Shaking...',
+          unlock_btn: 'Unlock again',
+          reveal_btn: 'Open bowl',
+          new_round_btn: 'New round',
+          stat_bank_bal: 'Bank balance',
+          stat_total_bet: 'Total bets',
+          stat_players_online: 'Players online',
+          stat_your_bal: 'Your balance',
+          stat_your_bet: 'Your bet',
+          clear_btn: 'Clear',
+          repeat_btn: 'Repeat',
+          history_lbl: 'History',
+          history_empty: 'No rolls yet',
+          players_header: 'Players at the table',
+          players_wait: 'Waiting for players to connect...',
+          online_suffix: 'online',
+          you_tag: '(you)',
+          status_host_betting: 'Bets are open — waiting for players',
+          status_player_betting: 'Place your chips on the board!',
+          status_host_locked: 'Bets locked — ready to shake!',
+          status_player_locked: 'Bets locked — banker will shake soon...',
+          status_shaking: 'Shaking the dice...',
+          status_host_ready: 'Ready! Drag the bowl aside or tap Open bowl',
+          status_player_ready: 'Waiting for the banker to open the bowl...',
+          status_reveal_none: 'Result shown — no bets placed',
+          status_reveal_no_bet: 'Result shown — you did not bet',
+          status_bank_won: 'Bank won +{n}!',
+          status_bank_paid: 'Bank paid {n}',
+          status_you_won: 'You won +{n}!',
+          status_you_lost: 'You lost {n}',
+          status_even: 'Break even! 0',
+          modal_rules_title: 'How to play',
+          modal_rules_p1: '<strong>Bầu Cua Cá Cọp</strong> is the classic Vietnamese New Year dice game with three dice and six symbols.',
+          modal_rules_p2: '<strong>Banker (Host):</strong> Creates the table, shares the 4-character code, sees all live bets, shakes the bowl, and opens it (by dragging aside or pressing <em>Open bowl</em>).',
+          modal_rules_p3: '<strong>Players:</strong> Join with the code, pick a chip, and tap one or more symbols while bets are open.',
+          rule_1_l: '1 matching die', rule_1_r: '1 : 1 (stake + 1× win)',
+          rule_2_l: '2 matching dice', rule_2_r: '2 : 1 (stake + 2× win)',
+          rule_3_l: '3 matching dice', rule_3_r: '3 : 1 (stake + 3× win)',
+          modal_rules_p4: 'If a player disconnects, they can simply reconnect with the <strong>same name</strong> and code to keep their balance.',
+          modal_settings_p: 'Firebase is already built into this file (project <strong>mine-spil</strong>, path <code>baucua/rooms</code>), so everyone can play directly over 5G.',
+          fb_json_lbl: 'Firebase configuration (JSON)',
+          fb_reset_btn: 'Reset to default',
+          fb_save_btn: 'Save & activate',
+          symbols: { bau: 'Gourd', cua: 'Crab', tom: 'Shrimp', ca: 'Fish', ga: 'Rooster', cop: 'Tiger', nai: 'Deer' }
+        },
+        vi: {
+          locale: 'vi-VN',
+          code_small: 'Mã',
+          leave: 'Rời bàn',
+          rules_title: 'Luật chơi',
+          music_title: 'Bật/tắt nhạc',
+          music_on: 'Nhạc: BẬT (nhấn để tắt)',
+          music_off: 'Nhạc: TẮT (nhấn để bật)',
+          music_toast_on: '🎵 Đã bật nhạc nền',
+          music_toast_off: '🎵 Đã tắt nhạc nền',
+          mute_on: 'Tắt âm thanh',
+          mute_off: 'Bật âm thanh',
+          settings_title: 'Cài đặt Firebase',
+          lobby_h2: 'Cùng chơi chung một bàn',
+          lobby_p: 'Một người tạo bàn làm <strong>Nhà cái</strong> và nhận mã 4 ký tự. Tối đa 10 người có thể tham gia bằng điện thoại.',
+          mode_fb: 'Firebase (5G)',
+          mode_peer: 'PeerJS (Wi-Fi)',
+          hint_fb_ok: 'Firebase đã sẵn sàng — chạy ổn định trên 5G, 4G và Wi-Fi.',
+          hint_fb_missing: 'Chưa có cấu hình Firebase. Nhấn ⚙️ ở góc trên bên phải.',
+          hint_peer: 'PeerJS tốt nhất khi mọi người dùng chung Wi-Fi hoặc điểm phát sóng.',
+          conn_fb: 'Nhiều người · Firebase',
+          conn_peer: 'Nhiều người · PeerJS',
+          host_badge: 'Nhà cái',
+          host_h3: 'Tạo bàn (Nhà cái)',
+          host_p: 'Bạn điều khiển bát, khóa cược và làm nhà cái. Mọi thứ được tính tiền tự động.',
+          bank_start: 'Tiền nhà cái',
+          player_start: 'Tiền người chơi',
+          create_btn: 'Tạo bàn',
+          creating_btn: 'Đang tạo bàn...',
+          player_badge: 'Người chơi',
+          player_h3: 'Tham gia bàn',
+          player_p: 'Nhập mã 4 ký tự từ màn hình nhà cái và chọn tên của bạn để vào bàn.',
+          room_code_lbl: 'Mã phòng',
+          your_name_lbl: 'Tên của bạn',
+          join_btn: 'Kết nối',
+          joining_btn: 'Đang kết nối...',
+          share_code_lbl: 'Chia sẻ mã phòng',
+          copy_code: 'Sao chép mã',
+          copy_link: '🔗 Sao chép link',
+          drag_hint: 'Kéo bát sang bên để nặn/mở, hoặc nhấn nút bên dưới',
+          lock_btn: 'Khóa cược',
+          shake_btn: 'Xóc đĩa',
+          shaking_btn: 'Đang xóc...',
+          unlock_btn: 'Mở cược lại',
+          reveal_btn: 'Mở bát',
+          new_round_btn: 'Ván mới',
+          stat_bank_bal: 'Tiền nhà cái',
+          stat_total_bet: 'Tổng tiền cược',
+          stat_players_online: 'Người online',
+          stat_your_bal: 'Số dư của bạn',
+          stat_your_bet: 'Tiền bạn cược',
+          clear_btn: 'Xóa',
+          repeat_btn: 'Đặt lại',
+          history_lbl: 'Lịch sử',
+          history_empty: 'Chưa có ván nào',
+          players_header: 'Người chơi trên bàn',
+          players_wait: 'Đang chờ người chơi kết nối...',
+          online_suffix: 'online',
+          you_tag: '(bạn)',
+          status_host_betting: 'Đang mở cược — chờ người chơi đặt',
+          status_player_betting: 'Hãy đặt phỉnh vào các ô!',
+          status_host_locked: 'Đã khóa cược — sẵn sàng xóc!',
+          status_player_locked: 'Đã khóa cược — nhà cái sắp xóc...',
+          status_shaking: 'Đang xóc xúc xắc...',
+          status_host_ready: 'Xong! Kéo bát sang bên hoặc nhấn Mở bát',
+          status_player_ready: 'Đang chờ nhà cái mở bát...',
+          status_reveal_none: 'Đã mở bát — không ai đặt cược',
+          status_reveal_no_bet: 'Đã mở bát — bạn không đặt ván này',
+          status_bank_won: 'Nhà cái thắng +{n}!',
+          status_bank_paid: 'Nhà cái chung {n}',
+          status_you_won: 'Bạn thắng +{n}!',
+          status_you_lost: 'Bạn thua {n}',
+          status_even: 'Hòa tiền! 0',
+          modal_rules_title: 'Cách chơi',
+          modal_rules_p1: '<strong>Bầu Cua Cá Cọp</strong> là trò chơi dân gian ngày Tết quen thuộc với 3 viên xúc xắc và 6 linh vật.',
+          modal_rules_p2: '<strong>Nhà cái (Host):</strong> Tạo bàn, chia sẻ mã 4 ký tự, xem trực tiếp tiền cược, xóc bát và mở bát (kéo bát hoặc nhấn <em>Mở bát</em>).',
+          modal_rules_p3: '<strong>Người chơi:</strong> Vào bàn bằng mã, chọn mệnh giá phỉnh và nhấn vào ô muốn đặt khi đang mở cược.',
+          rule_1_l: 'Trúng 1 con', rule_1_r: '1 : 1 (tiền cược + 1× thắng)',
+          rule_2_l: 'Trúng 2 con', rule_2_r: '2 : 1 (tiền cược + 2× thắng)',
+          rule_3_l: 'Trúng 3 con', rule_3_r: '3 : 1 (tiền cược + 3× thắng)',
+          modal_rules_p4: 'Nếu bị mất mạng, người chơi chỉ cần vào lại bằng <strong>đúng tên cũ</strong> và mã phòng để giữ nguyên số dư.',
+          modal_settings_p: 'Firebase đã được tích hợp sẵn (dự án <strong>mine-spil</strong>, thư mục <code>baucua/rooms</code>) để mọi người chơi ngay qua 5G.',
+          fb_json_lbl: 'Cấu hình Firebase (JSON)',
+          fb_reset_btn: 'Khôi phục mặc định',
+          fb_save_btn: 'Lưu & kích hoạt',
+          symbols: { bau: 'Bầu', cua: 'Cua', tom: 'Tôm', ca: 'Cá', ga: 'Gà', cop: 'Cọp', nai: 'Nai' }
+        },
+        'zh-CN': {
+          locale: 'zh-CN',
+          code_small: '房间码',
+          leave: '离开',
+          rules_title: '规则',
+          music_title: '背景音乐开关',
+          music_on: '音乐：开（点击关闭）',
+          music_off: '音乐：关（点击开启）',
+          music_toast_on: '🎵 已开启背景音乐',
+          music_toast_off: '🎵 已关闭背景音乐',
+          mute_on: '关闭音效',
+          mute_off: '开启音效',
+          settings_title: 'Firebase 设置',
+          lobby_h2: '同桌一起玩',
+          lobby_p: '一人创建房间担任<strong>庄家</strong>并获得4位房间码。最多10位玩家可通过手机加入。',
+          mode_fb: 'Firebase (5G)',
+          mode_peer: 'PeerJS (Wi-Fi)',
+          hint_fb_ok: 'Firebase 已就绪 — 在 5G、4G 和 Wi-Fi 下均稳定运行。',
+          hint_fb_missing: '缺少 Firebase 配置。请点击右上角 ⚙️ 设置。',
+          hint_peer: 'PeerJS 适合大家连接同一个 Wi-Fi 或热点时使用。',
+          conn_fb: '联机 · Firebase',
+          conn_peer: '联机 · PeerJS',
+          host_badge: '庄家',
+          host_h3: '创建房间（庄家）',
+          host_p: '由你摇骰子、锁定下注并担任庄家。所有输赢自动结算。',
+          bank_start: '庄家余额',
+          player_start: '玩家初始',
+          create_btn: '创建房间',
+          creating_btn: '正在创建...',
+          player_badge: '玩家',
+          player_h3: '加入房间',
+          player_p: '输入庄家屏幕上的4位房间码并填写昵称即可入座。',
+          room_code_lbl: '房间码',
+          your_name_lbl: '你的昵称',
+          join_btn: '连接加入',
+          joining_btn: '正在连接...',
+          share_code_lbl: '分享房间码',
+          copy_code: '复制代码',
+          copy_link: '🔗 复制链接',
+          drag_hint: '将碗拖向一旁查看/开碗，或点击按钮',
+          lock_btn: '锁定下注',
+          shake_btn: '摇骰子',
+          shaking_btn: '摇骰中...',
+          unlock_btn: '重新开放',
+          reveal_btn: '开碗',
+          new_round_btn: '新一局',
+          stat_bank_bal: '庄家余额',
+          stat_total_bet: '总下注',
+          stat_players_online: '在线玩家',
+          stat_your_bal: '你的余额',
+          stat_your_bet: '你的下注',
+          clear_btn: '清空',
+          repeat_btn: '重复上局',
+          history_lbl: '历史',
+          history_empty: '暂无开奖记录',
+          players_header: '桌上玩家',
+          players_wait: '等待玩家加入...',
+          online_suffix: '人在线',
+          you_tag: '(你)',
+          status_host_betting: '开放下注中 — 等待玩家下注',
+          status_player_betting: '请在棋盘上放置筹码！',
+          status_host_locked: '下注已锁定 — 准备摇骰！',
+          status_player_locked: '下注已锁定 — 庄家即将摇骰...',
+          status_shaking: '正在摇骰子...',
+          status_host_ready: '准备就绪！拖动碗边或点击开碗',
+          status_player_ready: '等待庄家开碗...',
+          status_reveal_none: '已开奖 — 本局无人下注',
+          status_reveal_no_bet: '已开奖 — 你本局未下注',
+          status_bank_won: '庄家赢 +{n}！',
+          status_bank_paid: '庄家赔付 {n}',
+          status_you_won: '你赢了 +{n}！',
+          status_you_lost: '你输了 {n}',
+          status_even: '平局！0',
+          modal_rules_title: '游戏规则',
+          modal_rules_p1: '<strong>鱼虾蟹（Bầu Cua Cá Cọp）</strong>是越南经典的新年骰子游戏，共三颗骰子和六个图案。',
+          modal_rules_p2: '<strong>庄家（房主）：</strong>创建房间、分享4位房间码、查看所有实时下注、摇骰并开碗（拖动或点击<em>开碗</em>）。',
+          modal_rules_p3: '<strong>玩家：</strong>输入房间码加入，选择筹码并在开放下注时点击图案下注。',
+          rule_1_l: '开出 1 个相同图案', rule_1_r: '1 : 1（返还本金 + 1倍奖金）',
+          rule_2_l: '开出 2 个相同图案', rule_2_r: '2 : 1（返还本金 + 2倍奖金）',
+          rule_3_l: '开出 3 个相同图案', rule_3_r: '3 : 1（返还本金 + 3倍奖金）',
+          modal_rules_p4: '如果玩家意外断线，只需使用<strong>相同昵称</strong>和房间码重新连接即可保留余额。',
+          modal_settings_p: 'Firebase 已内置于此文件中（项目 <strong>mine-spil</strong>，路径 <code>baucua/rooms</code>），大家可直接通过 5G 联机。',
+          fb_json_lbl: 'Firebase 配置 (JSON)',
+          fb_reset_btn: '恢复默认',
+          fb_save_btn: '保存并启用',
+          symbols: { bau: '葫芦', cua: '螃蟹', tom: '虾', ca: '鱼', ga: '公鸡', cop: '老虎', nai: '鹿' }
+        },
+        'zh-TW': {
+          locale: 'zh-TW',
+          code_small: '房號',
+          leave: '離開',
+          rules_title: '規則',
+          music_title: '背景音樂開關',
+          music_on: '音樂：開（點擊關閉）',
+          music_off: '音樂：關（點擊開啟）',
+          music_toast_on: '🎵 已開啟背景音樂',
+          music_toast_off: '🎵 已關閉背景音樂',
+          mute_on: '關閉音效',
+          mute_off: '開啟音效',
+          settings_title: 'Firebase 設定',
+          lobby_h2: '同桌一起玩',
+          lobby_p: '一人建立房間擔任<strong>莊家</strong>並取得4位房號。最多10位玩家可透過手機加入。',
+          mode_fb: 'Firebase (5G)',
+          mode_peer: 'PeerJS (Wi-Fi)',
+          hint_fb_ok: 'Firebase 已就緒 — 在 5G、4G 與 Wi-Fi 下皆穩定運作。',
+          hint_fb_missing: '缺少 Firebase 設定。請點擊右上角 ⚙️ 設定。',
+          hint_peer: 'PeerJS 適合大家連接同一個 Wi-Fi 或熱點時使用。',
+          conn_fb: '連線 · Firebase',
+          conn_peer: '連線 · PeerJS',
+          host_badge: '莊家',
+          host_h3: '建立房間（莊家）',
+          host_p: '由你搖骰子、鎖定下注並擔任莊家。所有輸贏自動結算。',
+          bank_start: '莊家餘額',
+          player_start: '玩家初始',
+          create_btn: '建立房間',
+          creating_btn: '正在建立...',
+          player_badge: '玩家',
+          player_h3: '加入房間',
+          player_p: '輸入莊家螢幕上的4位房號並填寫暱稱即可入座。',
+          room_code_lbl: '房號',
+          your_name_lbl: '你的暱稱',
+          join_btn: '連線加入',
+          joining_btn: '正在連線...',
+          share_code_lbl: '分享房號',
+          copy_code: '複製代碼',
+          copy_link: '🔗 複製連結',
+          drag_hint: '將碗拖向一旁查看/開碗，或點擊按鈕',
+          lock_btn: '鎖定下注',
+          shake_btn: '搖骰子',
+          shaking_btn: '搖骰中...',
+          unlock_btn: '重新開放',
+          reveal_btn: '開碗',
+          new_round_btn: '新一局',
+          stat_bank_bal: '莊家餘額',
+          stat_total_bet: '總下注',
+          stat_players_online: '線上玩家',
+          stat_your_bal: '你的餘額',
+          stat_your_bet: '你的下注',
+          clear_btn: '清空',
+          repeat_btn: '重複上局',
+          history_lbl: '歷史',
+          history_empty: '尚無開獎紀錄',
+          players_header: '桌上玩家',
+          players_wait: '等待玩家加入...',
+          online_suffix: '人在線',
+          you_tag: '(你)',
+          status_host_betting: '開放下注中 — 等待玩家下注',
+          status_player_betting: '請在棋盤上放置籌碼！',
+          status_host_locked: '下注已鎖定 — 準備搖骰！',
+          status_player_locked: '下注已鎖定 — 莊家即將搖骰...',
+          status_shaking: '正在搖骰子...',
+          status_host_ready: '準備就緒！拖動碗邊或點擊開碗',
+          status_player_ready: '等待莊家開碗...',
+          status_reveal_none: '已開獎 — 本局無人下注',
+          status_reveal_no_bet: '已開獎 — 你本局未下注',
+          status_bank_won: '莊家贏 +{n}！',
+          status_bank_paid: '莊家賠付 {n}',
+          status_you_won: '你贏了 +{n}！',
+          status_you_lost: '你輸了 {n}',
+          status_even: '平手！0',
+          modal_rules_title: '遊戲規則',
+          modal_rules_p1: '<strong>魚蝦蟹（Bầu Cua Cá Cọp）</strong>是越南經典的新年骰子遊戲，共三顆骰子與六個圖案。',
+          modal_rules_p2: '<strong>莊家（房主）：</strong>建立房間、分享4位房號、查看所有即時下注、搖骰並開碗（拖動或點擊<em>開碗</em>）。',
+          modal_rules_p3: '<strong>玩家：</strong>輸入房號加入，選擇籌碼並在開放下注時點擊圖案下注。',
+          rule_1_l: '開出 1 個相同圖案', rule_1_r: '1 : 1（返還本金 + 1倍獎金）',
+          rule_2_l: '開出 2 個相同圖案', rule_2_r: '2 : 1（返還本金 + 2倍獎金）',
+          rule_3_l: '開出 3 個相同圖案', rule_3_r: '3 : 1（返還本金 + 3倍獎金）',
+          modal_rules_p4: '如果玩家意外斷線，只需使用<strong>相同暱稱</strong>與房號重新連線即可保留餘額。',
+          modal_settings_p: 'Firebase 已內建於此檔案中（專案 <strong>mine-spil</strong>，路徑 <code>baucua/rooms</code>），大家可直接透過 5G 連線。',
+          fb_json_lbl: 'Firebase 設定 (JSON)',
+          fb_reset_btn: '恢復預設',
+          fb_save_btn: '儲存並啟用',
+          symbols: { bau: '葫蘆', cua: '螃蟹', tom: '蝦', ca: '魚', ga: '公雞', cop: '老虎', nai: '鹿' }
+        }
+      };
+
+      let lang = 'da';
+      function t(key, vars = {}) {
+        const dict = I18N[lang] || I18N.da;
+        let s = dict[key] !== undefined ? dict[key] : (I18N.da[key] || key);
+        for (const [k, v] of Object.entries(vars)) s = s.replace(`{${k}}`, v);
+        return s;
+      }
+
+      function applyStaticTranslations() {
+        document.documentElement.lang = lang;
+        const langSel = $('langSelect');
+        if (langSel) langSel.value = lang;
+
+        // Header
+        const small = roomCodePill.querySelector('small');
+        if (small) small.textContent = t('code_small');
+        leaveBtn.textContent = t('leave');
+        infoBtn.title = t('rules_title');
+        infoBtn.setAttribute('aria-label', t('rules_title'));
+        settingsBtn.title = t('settings_title');
+        settingsBtn.setAttribute('aria-label', t('settings_title'));
+
+        // Lobby hero & mode switch
+        const lh2 = document.querySelector('.lobby-hero h2');
+        const lp = document.querySelector('.lobby-hero p');
+        if (lh2) lh2.textContent = t('lobby_h2');
+        if (lp) lp.innerHTML = t('lobby_p');
+        const fbBtn = modeSwitch.querySelector('[data-mode="firebase"]');
+        const prBtn = modeSwitch.querySelector('[data-mode="peer"]');
+        if (fbBtn) fbBtn.innerHTML = `<span class="mode-dot" id="fbDot"></span> ${t('mode_fb')}`;
+        if (prBtn) prBtn.innerHTML = `<span class="mode-dot"></span> ${t('mode_peer')}`;
+
+        // Host & Player lobby cards
+        const cards = document.querySelectorAll('.lobby-card');
+        if (cards[0]) {
+          cards[0].querySelector('.card-badge').textContent = t('host_badge');
+          cards[0].querySelector('h3').textContent = t('host_h3');
+          cards[0].querySelector('p').textContent = t('host_p');
+        }
+        if (cards[1]) {
+          cards[1].querySelector('.card-badge').textContent = t('player_badge');
+          cards[1].querySelector('h3').textContent = t('player_h3');
+          cards[1].querySelector('p').textContent = t('player_p');
+        }
+        const lbl = (forId, txt) => {
+          const el = document.querySelector(`label[for="${forId}"]`);
+          if (el) el.textContent = txt;
+        };
+        lbl('bankStartInput', t('bank_start'));
+        lbl('playerStartInput', t('player_start'));
+        lbl('joinCodeInput', t('room_code_lbl'));
+        lbl('joinNameInput', t('your_name_lbl'));
+        lbl('fbJsonInput', t('fb_json_lbl'));
+
+        createRoomBtn.textContent = t('create_btn');
+        joinRoomBtn.textContent = t('join_btn');
+
+        // Share box & controls
+        const shLbl = hostShareBox.querySelector('.stat-label');
+        if (shLbl) shLbl.textContent = t('share_code_lbl');
+        copyCodeBtn.textContent = t('copy_code');
+        copyLinkBtn.textContent = t('copy_link');
+        dragHint.textContent = t('drag_hint');
+        lockBtn.textContent = t('lock_btn');
+        unlockBtn.textContent = t('unlock_btn');
+        revealBtn.textContent = t('reveal_btn');
+        newRoundBtn.textContent = t('new_round_btn');
+        clearBtn.textContent = t('clear_btn');
+        repeatBtn.textContent = t('repeat_btn');
+
+        const histLbl = document.querySelector('.history-label');
+        if (histLbl) histLbl.textContent = t('history_lbl');
+        const plHead = document.querySelector('.players-header span');
+        if (plHead) plHead.textContent = t('players_header');
+
+        // Rules modal
+        $('modalTitle').textContent = t('modal_rules_title');
+        const mb = infoModal.querySelector('.modal-body');
+        if (mb) {
+          const ps = mb.querySelectorAll('p');
+          if (ps[0]) ps[0].innerHTML = t('modal_rules_p1');
+          if (ps[1]) ps[1].innerHTML = t('modal_rules_p2');
+          if (ps[2]) ps[2].innerHTML = t('modal_rules_p3');
+          if (ps[3]) ps[3].innerHTML = t('modal_rules_p4');
+          const lis = mb.querySelectorAll('.rules-list li');
+          if (lis[0]) lis[0].innerHTML = `<span>${t('rule_1_l')}</span><strong>${t('rule_1_r')}</strong>`;
+          if (lis[1]) lis[1].innerHTML = `<span>${t('rule_2_l')}</span><strong>${t('rule_2_r')}</strong>`;
+          if (lis[2]) lis[2].innerHTML = `<span>${t('rule_3_l')}</span><strong>${t('rule_3_r')}</strong>`;
+        }
+
+        // Settings modal
+        $('settingsTitle').textContent = '⚙️ ' + t('settings_title');
+        const sp = settingsModal.querySelector('.modal-body p');
+        if (sp) sp.innerHTML = t('modal_settings_p');
+        fbClearBtn.textContent = t('fb_reset_btn');
+        fbSaveBtn.textContent = t('fb_save_btn');
+
+        updateModeUI();
+        updateMusicBtn();
+        renderMuteIcon();
+        if (role) renderAll();
+        else buildBoard();
+      }
+
+
+      // =========================================================
+      // FIREBASE KONFIGURATION (INDBYGGET TIL ALLE SPILLERE)
+      // Gemmer under baucua/rooms/ (adskilt fra quizlive/rooms/)
+      // =========================================================
+      const FIREBASE_CONFIG = {
+        apiKey: "AIzaSyDDAAtgnz-KBbD0EGUe6jK867XGx_rdSAU",
+        authDomain: "mine-spil.firebaseapp.com",
+        databaseURL: "https://mine-spil-default-rtdb.europe-west1.firebasedatabase.app",
+        projectId: "mine-spil",
+        storageBucket: "mine-spil.firebasestorage.app",
+        messagingSenderId: "769507668416",
+        appId: "1:769507668416:web:a8cbef851e4c496f55d825"
+      };
 
       const PEER_CONFIG = {
         debug: 1,
@@ -1771,6 +2500,12 @@
       let myPlayerKey = null;     // Normaliseret navn for spilleren
       let selectedChip = 50;
       let soundEnabled = true;
+      let musicEnabled = true; // Tændt som standard for banken, slukket for spillere
+      let mode = 'firebase';   // 'firebase' | 'peer'
+      let fbApp = null;
+      let fbDb = null;
+      let fbListeners = [];
+      let myClientId = 'c_' + Math.random().toString(36).slice(2, 10);
       let lastRenderedPhase = null;
       let secretDice = ['bau', 'cua', 'tom']; // Kun kendt af host indtil REVEALED
       let shakeTimeout = null;
@@ -1808,7 +2543,18 @@
       const variantToggle = $('variantToggle');
       const variantLabel = $('variantLabel');
       const leaveBtn = $('leaveBtn');
+      const musicBtn = $('musicBtn');
       const muteBtn = $('muteBtn');
+      const settingsBtn = $('settingsBtn');
+      const settingsModal = $('settingsModal');
+      const closeSettingsBtn = $('closeSettingsBtn');
+      const fbJsonInput = $('fbJsonInput');
+      const fbSaveMsg = $('fbSaveMsg');
+      const fbSaveBtn = $('fbSaveBtn');
+      const fbClearBtn = $('fbClearBtn');
+      const modeSwitch = $('modeSwitch');
+      const fbDot = $('fbDot');
+      const modeHint = $('modeHint');
       const infoBtn = $('infoBtn');
       const infoModal = $('infoModal');
       const closeModalBtn = $('closeModalBtn');
@@ -1824,6 +2570,7 @@
       const hostShareBox = $('hostShareBox');
       const shareCodeBig = $('shareCodeBig');
       const copyCodeBtn = $('copyCodeBtn');
+      const copyLinkBtn = $('copyLinkBtn');
       const bowl = $('bowl');
       const dragHint = $('dragHint');
       const diceEls = [$('die0'), $('die1'), $('die2')];
@@ -1958,10 +2705,121 @@
         }
       };
 
+
+      function unlockAudio() {
+        try { getCtx(); } catch {}
+        window.removeEventListener('pointerdown', unlockAudio);
+        window.removeEventListener('touchstart', unlockAudio);
+      }
+      window.addEventListener('pointerdown', unlockAudio, { passive: true });
+      window.addEventListener('touchstart', unlockAudio, { passive: true });
+
+      // Diskret vietnamesisk/pentatonisk spændings- og festmusik (Web Audio API)
+      let musicTimer = null;
+      let musicStep = 0;
+      const PENTA_BASS = [146.83, 146.83, 164.81, 146.83, 220.00, 196.00, 164.81, 146.83];
+      const PENTA_MEL  = [587.33, 659.25, 739.99, 880.00, 987.77, 880.00, 739.99, 659.25];
+
+      function updateMusicBtn() {
+        const active = soundEnabled && musicEnabled;
+        musicBtn.setAttribute('aria-pressed', String(active));
+        musicBtn.style.opacity = active ? '1' : '0.45';
+        musicBtn.title = active ? t('music_on') : t('music_off');
+      }
+
+      function startMusic() {
+        if (musicTimer || !soundEnabled || !musicEnabled || !role) return;
+        musicStep = 0;
+        function tickMusic() {
+          if (!soundEnabled || !musicEnabled || !role) { stopMusic(); return; }
+          const ph = gameState.phase;
+          const tense = ph === 'LOCKED' || ph === 'READY_TO_REVEAL';
+          const quiet = ph === 'SHAKING' || ph === 'REVEALED';
+          const bpm = tense ? 148 : 112;
+          const stepMs = Math.round((60000 / bpm) / 2);
+
+          if (!quiet) {
+            const ctx = getCtx();
+            if (ctx) {
+              const now = ctx.currentTime;
+              const i = musicStep % 8;
+
+              // Blød pulserende bas
+              if (i % 2 === 0 || tense) {
+                const o = ctx.createOscillator(), g = ctx.createGain();
+                o.type = tense ? 'triangle' : 'sine';
+                o.frequency.setValueAtTime(PENTA_BASS[i], now);
+                g.gain.setValueAtTime(0.001, now);
+                g.gain.linearRampToValueAtTime(tense ? 0.045 : 0.028, now + 0.01);
+                g.gain.exponentialRampToValueAtTime(0.0001, now + stepMs * 0.00085);
+                o.connect(g).connect(ctx.destination);
+                o.start(now); o.stop(now + stepMs * 0.0009);
+              }
+
+              // Let pentatonisk klimpren (øges ved spænding)
+              if (tense || i % 2 === 0 || i === 5) {
+                const o2 = ctx.createOscillator(), g2 = ctx.createGain();
+                o2.type = 'sine';
+                const freq = PENTA_MEL[(i + (tense ? 2 : 0)) % 8];
+                o2.frequency.setValueAtTime(freq, now);
+                g2.gain.setValueAtTime(0.001, now);
+                g2.gain.linearRampToValueAtTime(tense ? 0.032 : 0.02, now + 0.008);
+                g2.gain.exponentialRampToValueAtTime(0.0001, now + stepMs * 0.00075);
+                o2.connect(g2).connect(ctx.destination);
+                o2.start(now); o2.stop(now + stepMs * 0.0008);
+              }
+            }
+          }
+
+          musicStep++;
+          musicTimer = setTimeout(tickMusic, stepMs);
+        }
+        tickMusic();
+      }
+
+      function stopMusic() {
+        if (musicTimer) { clearTimeout(musicTimer); musicTimer = null; }
+      }
+
+      function fireConfetti() {
+        const c = document.getElementById('confettiCanvas');
+        if (!c) return;
+        const ctx = c.getContext('2d');
+        c.width = window.innerWidth;
+        c.height = window.innerHeight;
+        const colors = ['#f3d06b', '#d4af37', '#b81d2c', '#22c55e', '#fff3c4', '#f59e0b'];
+        const parts = Array.from({ length: 95 }, () => ({
+          x: Math.random() * c.width,
+          y: -20 - Math.random() * 180,
+          r: 4 + Math.random() * 6,
+          vx: (Math.random() - 0.5) * 4,
+          vy: 2.5 + Math.random() * 4.5,
+          rot: Math.random() * 360,
+          vr: (Math.random() - 0.5) * 10,
+          col: colors[Math.floor(Math.random() * colors.length)]
+        }));
+        let frames = 0;
+        function step() {
+          ctx.clearRect(0, 0, c.width, c.height);
+          parts.forEach(p => {
+            p.x += p.vx; p.y += p.vy; p.rot += p.vr;
+            ctx.save();
+            ctx.translate(p.x, p.y);
+            ctx.rotate(p.rot * Math.PI / 180);
+            ctx.fillStyle = p.col;
+            ctx.fillRect(-p.r / 2, -p.r / 2, p.r, p.r * 0.6);
+            ctx.restore();
+          });
+          if (++frames < 190) requestAnimationFrame(step);
+          else ctx.clearRect(0, 0, c.width, c.height);
+        }
+        step();
+      }
+
       /* ========================================================================
          5. HJÆLPEFUNKTIONER
          ======================================================================== */
-      const formatNum = (n) => Number(n || 0).toLocaleString('da-DK');
+      const formatNum = (n) => Number(n || 0).toLocaleString((I18N[lang] && I18N[lang].locale) || 'da-DK');
       const sumObj = (obj) => Object.values(obj || {}).reduce((s, v) => s + Number(v || 0), 0);
       const normName = (name) => name.trim().toLowerCase();
 
@@ -1974,13 +2832,14 @@
       }
 
       function getSymbolInfo(id) {
+        const syms = (I18N[lang] && I18N[lang].symbols) || I18N.da.symbols;
         if (id === 'sixth') {
           return gameState.sixthVariant === 'cop'
-            ? { id: 'sixth', vn: 'Cọp', da: 'Tiger', art: SVG_ART.cop }
-            : { id: 'sixth', vn: 'Nai', da: 'Hjort', art: SVG_ART.nai };
+            ? { id: 'sixth', vn: 'Cọp', da: syms.cop, art: SVG_ART.cop }
+            : { id: 'sixth', vn: 'Nai', da: syms.nai, art: SVG_ART.nai };
         }
         const base = BASE_SYMBOLS.find(s => s.id === id) || BASE_SYMBOLS[0];
-        return { ...base, art: SVG_ART[base.id] };
+        return { ...base, da: syms[base.id] || base.da, art: SVG_ART[base.id] };
       }
 
       function showToast(msg) {
@@ -2002,6 +2861,109 @@
       function setConnectionStatus(state, text) {
         connDot.className = 'conn-dot' + (state ? ` ${state}` : '');
         connText.textContent = text;
+      }
+
+
+      function getActiveFbConfig() {
+        try {
+          const saved = localStorage.getItem(STORAGE_FB);
+          if (saved) return JSON.parse(saved);
+        } catch {}
+        return FIREBASE_CONFIG;
+      }
+
+      function hasFbConfig() {
+        const c = getActiveFbConfig();
+        return !!(c && c.apiKey && c.databaseURL);
+      }
+
+      function initFirebase() {
+        if (!hasFbConfig() || typeof firebase === 'undefined') return false;
+        try {
+          const cfg = getActiveFbConfig();
+          fbApp = (firebase.apps && firebase.apps.length) ? firebase.apps[0] : firebase.initializeApp(cfg);
+          fbDb = firebase.database(fbApp);
+          return true;
+        } catch (e) {
+          console.error(e);
+          return false;
+        }
+      }
+
+      function fbOn(ref, evt, fn) {
+        ref.on(evt, fn);
+        fbListeners.push([ref, evt, fn]);
+      }
+
+      function normalizeState(st) {
+        if (!st) return createEmptyState();
+        const players = {};
+        if (st.players && typeof st.players === 'object') {
+          for (const [k, p] of Object.entries(st.players)) {
+            players[k] = {
+              ...p,
+              bets: (p && p.bets) ? p.bets : {},
+              lastBets: (p && p.lastBets) ? p.lastBets : {}
+            };
+          }
+        }
+        return {
+          ...createEmptyState(),
+          ...st,
+          history: Array.isArray(st.history) ? st.history : [],
+          dice: Array.isArray(st.dice) ? st.dice : ['bau', 'cua', 'tom'],
+          diceRot: Array.isArray(st.diceRot) ? st.diceRot : [-4, 7, -6],
+          players
+        };
+      }
+
+      function updateModeUI() {
+        const ok = hasFbConfig();
+        const dotEl = $('fbDot');
+        if (dotEl) dotEl.className = 'mode-dot' + (ok ? '' : ' off');
+        modeSwitch.querySelectorAll('.mode-btn').forEach(b => {
+          b.classList.toggle('active', b.dataset.mode === mode);
+        });
+        if (mode === 'firebase') {
+          modeHint.textContent = ok ? t('hint_fb_ok') : t('hint_fb_missing');
+        } else {
+          modeHint.textContent = t('hint_peer');
+        }
+        if (!role) {
+          setConnectionStatus('', mode === 'firebase' ? t('conn_fb') : t('conn_peer'));
+        }
+      }
+
+      function copyText(text, successMsg) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(() => showToast(successMsg)).catch(() => fallbackCopy(text, successMsg));
+        } else {
+          fallbackCopy(text, successMsg);
+        }
+      }
+
+      function fallbackCopy(text, successMsg) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        try {
+          document.execCommand('copy');
+          showToast(successMsg);
+        } catch {
+          showToast(text);
+        }
+        document.body.removeChild(ta);
+      }
+
+      function copyShareLink() {
+        const code = gameState.code;
+        if (!code) return;
+        const url = `${location.origin}${location.pathname}?code=${code}&mode=${mode}`;
+        copyText(url, `Link til bord ${code} kopieret!`);
       }
 
       function copyRoomCode() {
@@ -2059,18 +3021,91 @@
          6. MULTIPLAYER: HOST (BANK) LOGIK
          ======================================================================== */
       function startHost(attempt = 0) {
+        clearLobbyError();
+        const bankStart = Math.max(1000, Math.floor(Number(bankStartInput.value) || 10000));
+        const playerStart = Math.max(100, Math.floor(Number(playerStartInput.value) || 1000));
+        const code = generateCode();
+
+        if (mode === 'firebase') {
+          if (!initFirebase()) {
+            showLobbyError('Firebase er ikke konfigureret eller kunne ikke indlæses.');
+            settingsModal.classList.add('open');
+            return;
+          }
+          createRoomBtn.disabled = true;
+          createRoomBtn.textContent = 'Opretter bord...';
+          setConnectionStatus('connecting', 'Opretter bord i Firebase...');
+          cleanupPeer();
+
+          role = 'host';
+          musicEnabled = true;
+          updateMusicBtn();
+          gameState = createEmptyState();
+          gameState.code = code;
+          gameState.bankBalance = bankStart;
+          gameState.startPlayerBalance = playerStart;
+          secretDice = ['bau', 'cua', 'tom'];
+          lastRenderedPhase = null;
+
+          const roomRef = fbDb.ref(`baucua/rooms/${code}`);
+          roomRef.set({
+            state: getPublicStateForClients(),
+            createdAt: Date.now()
+          }).then(() => {
+            createRoomBtn.disabled = false;
+            createRoomBtn.textContent = 'Opret bord';
+            setConnectionStatus('online', 'Bank (Firebase) · Klar');
+            enterGameView();
+            renderAll();
+            startMusic();
+            showToast(`Bord ${code} oprettet!`);
+
+            fbOn(roomRef.child('actions'), 'child_added', (snap) => {
+              const msg = snap.val();
+              snap.ref.remove().catch(() => {});
+              if (!msg || !msg.clientId) return;
+              const virtualConn = {
+                peer: msg.clientId,
+                open: true,
+                send: (reply) => {
+                  roomRef.child(`replies/${msg.clientId}`).set(reply).catch(() => {});
+                }
+              };
+              handleHostMessage(virtualConn, msg);
+            });
+
+            fbOn(roomRef.child('presence'), 'value', (snap) => {
+              const pres = snap.val() || {};
+              let changed = false;
+              for (const p of Object.values(gameState.players)) {
+                const isOnline = !!pres[p.key];
+                if (p.online !== isOnline) {
+                  p.online = isOnline;
+                  changed = true;
+                }
+              }
+              if (changed) {
+                broadcastState();
+                renderAll();
+              }
+            });
+          }).catch(() => {
+            role = null;
+            createRoomBtn.disabled = false;
+            createRoomBtn.textContent = 'Opret bord';
+            setConnectionStatus('offline', 'Firebase-fejl');
+            showLobbyError('Kunne ikke oprette bord i Firebase. Tjek dine Rules i Firebase-konsollen.');
+          });
+          return;
+        }
+
         if (typeof Peer === 'undefined') {
           showLobbyError('PeerJS kunne ikke indlæses. Tjek din internetforbindelse.');
           return;
         }
-        clearLobbyError();
         createRoomBtn.disabled = true;
         createRoomBtn.textContent = 'Opretter bord...';
         setConnectionStatus('connecting', 'Opretter bord...');
-
-        const code = generateCode();
-        const bankStart = Math.max(1000, Math.floor(Number(bankStartInput.value) || 10000));
-        const playerStart = Math.max(100, Math.floor(Number(playerStartInput.value) || 1000));
 
         cleanupPeer();
         peer = new Peer(PEER_PREFIX + code, PEER_CONFIG);
@@ -2086,9 +3121,12 @@
 
           createRoomBtn.disabled = false;
           createRoomBtn.textContent = 'Opret bord';
-          setConnectionStatus('online', 'Bank (Host) · Klar');
+          musicEnabled = true;
+          updateMusicBtn();
+          setConnectionStatus('online', 'Bank (PeerJS) · Klar');
           enterGameView();
           renderAll();
+          startMusic();
           showToast(`Bord ${code} oprettet!`);
         });
 
@@ -2142,7 +3180,7 @@
           const existing = gameState.players[key];
 
           if (existing) {
-            if (existing.online && existing.peerId !== conn.peer && clientConns.has(existing.peerId)) {
+            if (existing.online && existing.peerId !== conn.peer && (mode === 'peer' ? clientConns.has(existing.peerId) : true)) {
               conn.send({ type: 'ERROR', message: `Navnet "${existing.name}" er allerede i brug ved bordet.` });
               return;
             }
@@ -2229,7 +3267,14 @@
 
       function broadcastState() {
         if (role !== 'host') return;
-        const payload = { type: 'STATE', state: getPublicStateForClients() };
+        const pub = getPublicStateForClients();
+        if (mode === 'firebase') {
+          if (fbDb && gameState.code) {
+            fbDb.ref(`baucua/rooms/${gameState.code}/state`).set(pub).catch(() => {});
+          }
+          return;
+        }
+        const payload = { type: 'STATE', state: pub };
         for (const conn of clientConns.values()) {
           if (conn.open) {
             try { conn.send(payload); } catch { /* ignorer */ }
@@ -2366,10 +3411,6 @@
          7. MULTIPLAYER: SPILLER (KLIENT) LOGIK
          ======================================================================== */
       function startJoin() {
-        if (typeof Peer === 'undefined') {
-          showLobbyError('PeerJS kunne ikke indlæses. Tjek din internetforbindelse.');
-          return;
-        }
         const code = joinCodeInput.value.trim().toUpperCase();
         const name = joinNameInput.value.trim().slice(0, 16);
 
@@ -2388,6 +3429,106 @@
         joinRoomBtn.textContent = 'Forbinder...';
         setConnectionStatus('connecting', 'Forbinder til bord...');
 
+        if (mode === 'firebase') {
+          if (!initFirebase()) {
+            joinRoomBtn.disabled = false;
+            joinRoomBtn.textContent = 'Forbind';
+            showLobbyError('Firebase er ikke konfigureret eller kunne ikke indlæses.');
+            return;
+          }
+          cleanupPeer();
+          myClientId = 'c_' + Math.random().toString(36).slice(2, 10);
+          const roomRef = fbDb.ref(`baucua/rooms/${code}`);
+
+          roomRef.child('state').once('value').then((snap) => {
+            if (!snap.exists()) {
+              joinRoomBtn.disabled = false;
+              joinRoomBtn.textContent = 'Forbind';
+              setConnectionStatus('offline', 'Ikke fundet');
+              showLobbyError(`Ingen bank fundet med koden "${code}" på Firebase.`);
+              return;
+            }
+
+            const replyRef = roomRef.child(`replies/${myClientId}`);
+            const joinTimeout = setTimeout(() => {
+              if (role !== 'player') {
+                replyRef.off();
+                joinRoomBtn.disabled = false;
+                joinRoomBtn.textContent = 'Forbind';
+                setConnectionStatus('offline', 'Timeout');
+                showLobbyError('Banken svarede ikke. Tjek at værten stadig har bordet åbent.');
+                cleanupPeer();
+              }
+            }, 9000);
+
+            fbOn(replyRef, 'value', (rSnap) => {
+              const msg = rSnap.val();
+              if (!msg) return;
+              replyRef.remove().catch(() => {});
+              clearTimeout(joinTimeout);
+
+              if (msg.type === 'ERROR') {
+                joinRoomBtn.disabled = false;
+                joinRoomBtn.textContent = 'Forbind';
+                setConnectionStatus('offline', 'Afvist');
+                showLobbyError(msg.message || 'Kunne ikke deltage.');
+                cleanupPeer();
+              } else if (msg.type === 'JOINED') {
+                role = 'player';
+                myPlayerKey = msg.playerKey;
+                musicEnabled = false;
+                updateMusicBtn();
+                lastRenderedPhase = null;
+                gameState.code = code;
+
+                // Registrer online-tilstedeværelse
+                const presRef = roomRef.child(`presence/${myPlayerKey}`);
+                presRef.set(true).catch(() => {});
+                presRef.onDisconnect().remove().catch(() => {});
+
+                joinRoomBtn.disabled = false;
+                joinRoomBtn.textContent = 'Forbind';
+                setConnectionStatus('online', `Tilsluttet som ${name} (Firebase)`);
+                enterGameView();
+
+                fbOn(roomRef.child('state'), 'value', (sSnap) => {
+                  const raw = sSnap.val();
+                  if (!raw) {
+                    showToast('Banken lukkede bordet.');
+                    leaveToLobby('Banken lukkede bordet.');
+                    return;
+                  }
+                  gameState = normalizeState(raw);
+                  renderAll();
+                });
+              }
+            });
+
+            roomRef.child('actions').push({
+              type: 'JOIN',
+              name,
+              clientId: myClientId
+            }).catch(() => {
+              clearTimeout(joinTimeout);
+              joinRoomBtn.disabled = false;
+              joinRoomBtn.textContent = 'Forbind';
+              showLobbyError('Kunne ikke sende tilmelding til Firebase.');
+            });
+          }).catch(() => {
+            joinRoomBtn.disabled = false;
+            joinRoomBtn.textContent = 'Forbind';
+            setConnectionStatus('offline', 'Fejl');
+            showLobbyError('Forbindelsesfejl til Firebase.');
+          });
+          return;
+        }
+
+        if (typeof Peer === 'undefined') {
+          joinRoomBtn.disabled = false;
+          joinRoomBtn.textContent = 'Forbind';
+          showLobbyError('PeerJS kunne ikke indlæses. Tjek din internetforbindelse.');
+          return;
+        }
         cleanupPeer();
         peer = new Peer(PEER_CONFIG);
 
@@ -2424,7 +3565,9 @@
               lastRenderedPhase = null;
               joinRoomBtn.disabled = false;
               joinRoomBtn.textContent = 'Forbind';
-              setConnectionStatus('online', `Tilsluttet som ${name}`);
+              musicEnabled = false;
+              updateMusicBtn();
+              setConnectionStatus('online', `Tilsluttet som ${name} (PeerJS)`);
               enterGameView();
             } else if (msg.type === 'STATE') {
               gameState = msg.state;
@@ -2459,7 +3602,17 @@
       }
 
       function sendToHost(msg) {
-        if (role === 'player' && hostConn && hostConn.open) {
+        if (role !== 'player') return;
+        if (mode === 'firebase') {
+          if (fbDb && gameState.code) {
+            fbDb.ref(`baucua/rooms/${gameState.code}/actions`).push({
+              ...msg,
+              clientId: myClientId
+            }).catch(() => {});
+          }
+          return;
+        }
+        if (hostConn && hostConn.open) {
           hostConn.send(msg);
         }
       }
@@ -2474,6 +3627,9 @@
 
       function cleanupPeer() {
         clearTimeout(shakeTimeout);
+        stopMusic();
+        fbListeners.forEach(([ref, evt, fn]) => { try { ref.off(evt, fn); } catch {} });
+        fbListeners = [];
         if (hostConn) { try { hostConn.close(); } catch {} hostConn = null; }
         for (const c of clientConns.values()) { try { c.close(); } catch {} }
         clientConns.clear();
@@ -2494,6 +3650,13 @@
       }
 
       function leaveToLobby(errorMsg = '') {
+        if (mode === 'firebase' && fbDb && gameState.code) {
+          if (role === 'host') {
+            try { fbDb.ref(`baucua/rooms/${gameState.code}`).remove(); } catch {}
+          } else if (role === 'player' && myPlayerKey) {
+            try { fbDb.ref(`baucua/rooms/${gameState.code}/presence/${myPlayerKey}`).remove(); } catch {}
+          }
+        }
         cleanupPeer();
         role = null;
         myPlayerKey = null;
@@ -2505,7 +3668,7 @@
         roomCodePill.classList.add('hidden');
         variantToggle.classList.add('hidden');
         leaveBtn.classList.add('hidden');
-        setConnectionStatus('', 'Multiplayer · PeerJS');
+        updateModeUI();
 
         if (errorMsg) showLobbyError(errorMsg);
         else clearLobbyError();
@@ -2555,11 +3718,11 @@
             if (role === 'player') {
               const me = gameState.players[myPlayerKey];
               if (me && me.lastNet !== null) {
-                if (me.lastNet > 0) SFX.win();
+                if (me.lastNet > 0) { SFX.win(); fireConfetti(); }
                 else if (me.lastNet < 0) SFX.loss();
               }
             } else if (role === 'host' && gameState.bankLastNet !== null) {
-              if (gameState.bankLastNet > 0) SFX.win();
+              if (gameState.bankLastNet > 0) { SFX.win(); fireConfetti(); }
               else if (gameState.bankLastNet < 0) SFX.loss();
             }
           } else {
@@ -2608,18 +3771,18 @@
 
         // Stats bar
         if (role === 'host') {
-          statPrimaryLabel.textContent = 'Bankens saldo';
+          statPrimaryLabel.textContent = t('stat_bank_bal');
           statPrimaryValue.textContent = formatNum(gameState.bankBalance);
-          statSecondaryLabel.textContent = 'Total indsats';
+          statSecondaryLabel.textContent = t('stat_total_bet');
           statSecondaryValue.textContent = formatNum(totalTableBet);
-          statThirdLabel.textContent = 'Spillere online';
+          statThirdLabel.textContent = t('stat_players_online');
           statThirdValue.textContent = `${onlineCount}`;
         } else {
-          statPrimaryLabel.textContent = 'Din saldo';
+          statPrimaryLabel.textContent = t('stat_your_bal');
           statPrimaryValue.textContent = formatNum(me ? me.balance : 0);
-          statSecondaryLabel.textContent = 'Din indsats';
+          statSecondaryLabel.textContent = t('stat_your_bet');
           statSecondaryValue.textContent = formatNum(myBet);
-          statThirdLabel.textContent = 'Bankens saldo';
+          statThirdLabel.textContent = t('stat_bank_bal');
           statThirdValue.textContent = formatNum(gameState.bankBalance);
         }
 
@@ -2628,47 +3791,47 @@
         const ph = gameState.phase;
         if (ph === 'BETTING') {
           statusBanner.textContent = role === 'host'
-            ? 'Indsatser er åbne — vent på spillerne'
-            : 'Placer dine jetoner på brættet!';
+            ? t('status_host_betting')
+            : t('status_player_betting');
         } else if (ph === 'LOCKED') {
           statusBanner.classList.add('ready');
           statusBanner.textContent = role === 'host'
-            ? 'Indsatser låst — klar til at ryste!'
-            : 'Indsatser låst — banken ryster snart...';
+            ? t('status_host_locked')
+            : t('status_player_locked');
         } else if (ph === 'SHAKING') {
           statusBanner.classList.add('ready');
-          statusBanner.textContent = 'Ryster terningerne...';
+          statusBanner.textContent = t('status_shaking');
         } else if (ph === 'READY_TO_REVEAL') {
           statusBanner.classList.add('ready');
           statusBanner.textContent = role === 'host'
-            ? 'Klar! Træk skålen til side eller tryk Åbn skål'
-            : 'Venter på at banken åbner skålen...';
+            ? t('status_host_ready')
+            : t('status_player_ready');
         } else if (ph === 'REVEALED') {
           if (role === 'host') {
             if (gameState.bankLastNet === null) {
-              statusBanner.textContent = 'Resultat vist — ingen indsatser';
+              statusBanner.textContent = t('status_reveal_none');
             } else if (gameState.bankLastNet > 0) {
               statusBanner.classList.add('win');
-              statusBanner.textContent = `Banken vandt +${formatNum(gameState.bankLastNet)}!`;
+              statusBanner.textContent = t('status_bank_won', { n: formatNum(gameState.bankLastNet) });
             } else if (gameState.bankLastNet < 0) {
               statusBanner.classList.add('loss');
-              statusBanner.textContent = `Banken betalte ${formatNum(gameState.bankLastNet)}`;
+              statusBanner.textContent = t('status_bank_paid', { n: formatNum(gameState.bankLastNet) });
             } else {
               statusBanner.classList.add('ready');
-              statusBanner.textContent = 'Lige op! 0';
+              statusBanner.textContent = t('status_even');
             }
           } else if (me) {
             if (me.lastNet === null) {
-              statusBanner.textContent = 'Resultat vist — du satsede ikke';
+              statusBanner.textContent = t('status_reveal_no_bet');
             } else if (me.lastNet > 0) {
               statusBanner.classList.add('win');
-              statusBanner.textContent = `Du vandt +${formatNum(me.lastNet)}!`;
+              statusBanner.textContent = t('status_you_won', { n: formatNum(me.lastNet) });
             } else if (me.lastNet < 0) {
               statusBanner.classList.add('loss');
-              statusBanner.textContent = `Du tabte ${formatNum(me.lastNet)}`;
+              statusBanner.textContent = t('status_you_lost', { n: formatNum(me.lastNet) });
             } else {
               statusBanner.classList.add('ready');
-              statusBanner.textContent = 'Lige op! 0';
+              statusBanner.textContent = t('status_even');
             }
           }
         }
@@ -2682,7 +3845,7 @@
           lockBtn.classList.toggle('hidden', ph === 'LOCKED');
           unlockBtn.classList.toggle('hidden', ph !== 'LOCKED');
           shakeBtn.disabled = ph === 'SHAKING';
-          shakeBtn.textContent = ph === 'SHAKING' ? 'Ryster...' : 'Ryst skål';
+          shakeBtn.textContent = ph === 'SHAKING' ? t('shaking_btn') : t('shake_btn');
           revealBtn.classList.toggle('hidden', ph !== 'READY_TO_REVEAL');
           newRoundBtn.classList.toggle('hidden', ph !== 'REVEALED');
           if (ph === 'LOCKED') {
@@ -2756,7 +3919,7 @@
 
         // Historik
         if (gameState.history.length === 0) {
-          historyList.innerHTML = '<span class="history-empty">Ingen slag endnu</span>';
+          historyList.innerHTML = `<span class="history-empty">${t('history_empty')}</span>`;
         } else {
           historyList.innerHTML = '';
           gameState.history.forEach((roll, idx) => {
@@ -2768,9 +3931,9 @@
         }
 
         // Spillerliste
-        playerCountText.textContent = `${onlineCount} online`;
+        playerCountText.textContent = `${onlineCount} ${t('online_suffix')}`;
         if (playerList.length === 0) {
-          playersGrid.innerHTML = '<span class="history-empty">Venter på at spillere forbinder...</span>';
+          playersGrid.innerHTML = `<span class="history-empty">${t('players_wait')}</span>`;
         } else {
           playersGrid.innerHTML = '';
           playerList.forEach(p => {
@@ -2789,7 +3952,7 @@
               <div class="player-info">
                 <div class="player-name-row">
                   <span class="p-dot ${p.online ? '' : 'off'}" style="background:${p.color}"></span>
-                  <span>${escapeHtml(p.name)}${p.key === myPlayerKey ? ' (dig)' : ''}</span>
+                  <span>${escapeHtml(p.name)}${p.key === myPlayerKey ? ' ' + t('you_tag') : ''}</span>
                 </div>
                 <div class="player-meta">
                   <span>${formatNum(p.balance)}</span>
@@ -2868,6 +4031,7 @@
 
       roomCodePill.addEventListener('click', copyRoomCode);
       copyCodeBtn.addEventListener('click', copyRoomCode);
+      copyLinkBtn.addEventListener('click', copyShareLink);
       variantToggle.addEventListener('click', hostToggleVariant);
       leaveBtn.addEventListener('click', () => leaveToLobby());
 
@@ -2893,11 +4057,76 @@
         hostRefillPlayer(btn.dataset.key);
       });
 
+      modeSwitch.querySelectorAll('.mode-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          mode = btn.dataset.mode;
+          updateModeUI();
+        });
+      });
+
+      musicBtn.addEventListener('click', () => {
+        musicEnabled = !musicEnabled;
+        updateMusicBtn();
+        if (musicEnabled) {
+          if (!soundEnabled) {
+            soundEnabled = true;
+            try { localStorage.setItem(STORAGE_SOUND, 'true'); } catch {}
+            renderMuteIcon();
+            updateMusicBtn();
+          }
+          showToast(t('music_toast_on'));
+          if (role) startMusic();
+        } else {
+          stopMusic();
+          showToast(t('music_toast_off'));
+        }
+      });
+
       muteBtn.addEventListener('click', () => {
         soundEnabled = !soundEnabled;
         try { localStorage.setItem(STORAGE_SOUND, String(soundEnabled)); } catch {}
         renderMuteIcon();
-        if (soundEnabled) SFX.chip();
+        updateMusicBtn();
+        if (soundEnabled) {
+          SFX.chip();
+          if (role && musicEnabled) startMusic();
+        } else {
+          stopMusic();
+        }
+      });
+
+      settingsBtn.addEventListener('click', () => {
+        fbJsonInput.value = JSON.stringify(getActiveFbConfig(), null, 2);
+        fbSaveMsg.classList.add('hidden');
+        settingsModal.classList.add('open');
+      });
+      closeSettingsBtn.addEventListener('click', () => settingsModal.classList.remove('open'));
+      settingsModal.addEventListener('click', (e) => {
+        if (e.target === settingsModal) settingsModal.classList.remove('open');
+      });
+      fbSaveBtn.addEventListener('click', () => {
+        try {
+          const obj = JSON.parse(fbJsonInput.value);
+          if (!obj.apiKey || !obj.databaseURL) throw new Error('Mangler apiKey eller databaseURL');
+          localStorage.setItem(STORAGE_FB, JSON.stringify(obj));
+          fbSaveMsg.className = 'fb-msg ok';
+          fbSaveMsg.textContent = 'Gemt! Genindlæser...';
+          setTimeout(() => location.reload(), 800);
+        } catch (e) {
+          fbSaveMsg.className = 'fb-msg err';
+          fbSaveMsg.textContent = 'Ugyldig JSON: ' + e.message;
+        }
+      });
+      fbClearBtn.addEventListener('click', () => {
+        localStorage.removeItem(STORAGE_FB);
+        showToast('Nulstillet til standard — genindlæser...');
+        setTimeout(() => location.reload(), 700);
+      });
+
+      $('langSelect').addEventListener('change', (e) => {
+        lang = e.target.value;
+        try { localStorage.setItem(STORAGE_LANG, lang); } catch {}
+        applyStaticTranslations();
       });
 
       infoBtn.addEventListener('click', () => infoModal.classList.add('open'));
@@ -2914,8 +4143,23 @@
         if (savedSound !== null) soundEnabled = savedSound === 'true';
       } catch {}
 
-      buildBoard();
-      renderMuteIcon();
+      // Læs evt. URL-parametre (?code=XXXX&mode=firebase)
+      const urlParams = new URLSearchParams(window.location.search);
+      const pCode = urlParams.get('code');
+      const pMode = urlParams.get('mode');
+      if (pMode === 'peer' || pMode === 'firebase') mode = pMode;
+      else mode = hasFbConfig() ? 'firebase' : 'peer';
+      if (pCode) joinCodeInput.value = pCode.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+
+      try {
+        const savedLang = localStorage.getItem(STORAGE_LANG);
+        if (savedLang && I18N[savedLang]) lang = savedLang;
+      } catch {}
+      const urlLang = urlParams.get('lang');
+      if (urlLang && I18N[urlLang]) lang = urlLang;
+
+      initFirebase();
+      applyStaticTranslations();
     })();
   </script>
 </body>
